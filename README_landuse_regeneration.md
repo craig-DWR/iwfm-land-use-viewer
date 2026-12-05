@@ -2,7 +2,7 @@
 
 Use this reference when you already have a SQLite snapshot, need the original
 commands, or want advanced project/category options. For the recommended
-model-deck quick start, see [README.md](README.md). For architecture and tests,
+model setup instructions, see [README.md](README.md). For architecture and tests,
 see [CONTRIBUTING.md](CONTRIBUTING.md). All generated folders and edited configs
 should be outside the repository; the relative paths below illustrate the older
 command syntax, not a recommendation to commit model data or outputs.
@@ -130,7 +130,7 @@ The right-panel Go to suggestions follow Explore by: element IDs in Element mode
 
 The original scripts default to the legacy C2VSimFG parser: four fixed source
 lists, raw input values treated as acres, and native metre geometry. Use the
-opt-in path for verified v4.11 decks and model category configuration. No
+opt-in path for verified v4.11 model inputs and model category configuration. No
 unsupported input silently falls back to the legacy reader.
 
 With `$Model`, `$Inputs`, and `$Snapshot` set to external folders, run from the
@@ -277,3 +277,20 @@ Without a ZoneBudget mapping, the third mode and its controls/context are hidden
 and CSV subbasin values are blank, with the same column schema. With a supplied
 mapping, genuinely unassigned elements remain grouped under the reserved
 ZoneBudget `-99` label; user settings cannot rename that sentinel.
+
+## Sharing The Build Settings With A Colleague
+
+When someone else will rebuild the viewer, send or identify:
+
+- The link to this viewer repository.
+- Your project.json and the presentation file it references.
+- The complete model package used, such as its release name and where the
+  colleague can obtain it.
+- The optional ZoneBudget definition, either included or identified by name
+  and source, if the build used zones.
+- Which local paths the colleague must change: the three model main files,
+  any `zone_definition`, and `output_html` if they want a different location.
+- A known crop, element or zone, and year to check after their build.
+
+Keep the settings files alongside the generated HTML so the next rebuild
+starts from the same choices.

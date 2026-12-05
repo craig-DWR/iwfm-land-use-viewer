@@ -29,13 +29,32 @@ viewer settings, you can reuse them.
 **The HTML viewer is the finished output. You don't need the old HTML to build
 a new one, and the HTML by itself isn't enough to rebuild.**
 
+### Where To Keep Each Set Of Files
+
+Keep these three locations separate:
+
+| Location | What It Contains |
+| --- | --- |
+| Viewer repository | The code and tools, including this README and [build_viewer.py](build_viewer.py). |
+| Complete IWFM model folder | The model input files, including the updated land use area files that the model's input references point to. |
+| A separate viewer-settings folder | Your project.json, its companion presentation file, and the generated `output` subfolder. |
+
+You can run the tools from a downloaded or Git-tracked copy of the repository
+without changing any code. Routine rebuilds do not need a Git branch or commit.
+Copy the example settings into your viewer-settings folder before editing
+them, so the repository's examples stay unchanged.
+
 ### Set Up The Viewer Tools Once Per Windows Account
 
 If Python is not already installed, install Python 3.10 or newer. The commands
-below use your existing Python to create a separate environment for the viewer
-and install the packages it needs. This keeps those packages separate from
-your other modeling tools. The environment is created on your computer; it
-is not included in the GitHub download.
+below use your existing Python to create a dedicated environment for the viewer
+on this Windows account and install the packages it needs. This keeps those
+packages separate from your other modeling tools. Downloading the repository
+does not create this environment; run the setup once on each Windows account
+that will build viewers. The build command in
+[C. Build and open the viewer](#c-build-and-open-the-viewer) uses the Python
+executable created here. Reuse the same environment for later rebuilds and for
+other models.
 
 For a different IWFM model, read the [compatibility checklist](#a-different-iwfm-model)
 before installing. Both supplied-settings and example-settings paths use this
@@ -52,8 +71,9 @@ python -m venv $Environment
 & (Join-Path $Environment 'Scripts/python.exe') -m pip install -r .\requirements-adapter.txt
 ```
 
-If Python is installed as `py` rather than `python`, use `py -3 -m venv
-$Environment` on one line for the creation step. Package installation needs
+If Python is installed as `py` rather than `python`, use
+`py -3 -m venv $Environment`
+on one line for the creation step. Package installation needs
 internet access. No PowerShell execution-policy change or editor extension is needed.
 The shared build command below finds this environment in a new window.
 
@@ -88,7 +108,10 @@ project.json: for example, `presentation_config: "presentation.json"` in
 
 Choose a distinct `output_html` name if you want to keep the previous viewer.
 You do not need to recreate crop labels or groups that already match your model.
-Go straight to [C. Build and open the viewer](#c-build-and-open-the-viewer).
+Before building, review [Decide whether to add zones](#decide-whether-to-add-zones)
+and [Choose the imagery option](#choose-the-imagery-option) below, especially if
+you adapted settings from an example. You can skip section B. Then continue to
+[C. Build and open the viewer](#c-build-and-open-the-viewer).
 
 ### B. I Don't Have The Viewer Settings
 
@@ -99,9 +122,10 @@ files. Keep the two settings files together. Then follow the build command below
 
 Each pair has a project settings file and its matching presentation file. The
 presentation reference already works when the pair is copied together, even
-if you rename the project file to project.json. The examples need no ZoneBudget
-definition. Do not mix pairs or assume their crop groups, coordinates, or file
-layouts fit another model.
+if you rename the project file to project.json. The project examples leave out
+ZoneBudget zones; [decide whether to add zones](#decide-whether-to-add-zones)
+before building. Do not mix pairs or assume their crop groups, coordinates, or
+file layouts fit another model.
 
 #### C2VSimFG v1.5
 
@@ -116,26 +140,12 @@ Replace `PATH_TO_C2VSIMFG_V1_5_MODEL` in all three input paths with your complet
 For that release, the included UTM 10N/metre settings, model square feet, first
 display year 2000, current imagery, and crop groups can remain as supplied.
 The output is `output/c2vsimfg-v1.5-land-use.html` under your project folder.
-Use a new output name if it already exists, then go to
-[C. Build and open the viewer](#c-build-and-open-the-viewer).
+Use a new output name if it already exists, then
+[decide whether to add zones](#decide-whether-to-add-zones).
 
-#### Optional ZoneBudget zones
-
-With no ZoneBudget file, the viewer explores by Element or Subregion. To use
-zones, add `zone_definition` inside `inputs` in project.json, for example:
-
-```json
-"zone_definition": "PATH_TO_MODEL/ZoneBudget/ZBudget_Counties.DAT"
-```
-
-A custom type such as County replaces the Subbasin option; it does not add a
-fourth mode. Use a horizontal definition (`ZEXTENT=1`) with at most one zone
-assignment per element. The viewer sums whole-element acreage, so it cannot use
-layer-varying zones or split an element across boundaries. For a layered budget,
-create a separate horizontal definition. Set the display terms and names in the
-presentation file; see the [worked ZoneBudget example](README_landuse_regeneration.md#configurable-zonebudget-zones).
-The C2VSimFG example's DWR names match its standard v1.5 definition only; update
-or remove those names if you use a different assignment file.
+For a newer C2VSimFG release, such as v2.0, the v1.5 pair can be a starting
+point, but it is not a certified preset for that release. Follow
+[Adapt an example to an updated model version](#adapt-an-example-to-an-updated-model-version).
 
 #### SVSim v1.0
 
@@ -151,8 +161,27 @@ Replace `PATH_TO_SVSIM_MODEL` in all three input paths with your complete
 alone. For that release, the included UTM 10N/metre settings, model square feet,
 first display year 2000, current imagery, and crop groups can remain as supplied.
 The output is `output/svsim-v1.0-land-use.html` under your project folder.
-Use a new output name if it already exists, then go to
-[C. Build and open the viewer](#c-build-and-open-the-viewer).
+Use a new output name if it already exists, then
+[decide whether to add zones](#decide-whether-to-add-zones).
+
+#### Adapt An Example To An Updated Model Version
+
+An example built for one model release is a starting point for a later
+release, not a verified preset. Do not assume the new release is identical.
+In your copied settings:
+
+- Update `inputs.simulation_main`, `inputs.preprocessor_main`, and
+  `inputs.rootzone_main` to the updated model's main input files.
+- Verify that the model's own input references lead to the updated land use
+  area files. The viewer follows those references; it does not pick the newest
+  file in a folder.
+- Check the [compatibility checklist](#a-different-iwfm-model), coordinates,
+  units, and crop definitions against the updated model's files and documentation.
+- In the presentation file, update `model_title` and `export_filename_prefix`
+  so, for example, a v2.0 viewer and its downloads are not labeled v1.5.
+- Choose a new `output_html` filename.
+- If you use zones, verify the zone file's element assignments and its
+  zone-number-to-name mapping; see [Decide whether to add zones](#decide-whether-to-add-zones).
 
 #### A Different IWFM Model
 
@@ -179,9 +208,9 @@ if any setting differs. Use the following table to identify your own model files
 | `map.start_year` | Your first display year | Verify all sources cover July 1 and the chart's January 1 start; final map year comes from common coverage. |
 | `coordinates` | Your verified datum, projection, hemisphere, zone, and node units | Check model/GIS documentation. Neither model name nor filename identifies the CRS for the builder. |
 | `units.model_area` | `square_feet`, if verified. | Supported preprocessor declarations are `UNITLTOU=FEET` and `FACTLTOU=1`. Verify node conversion and each area factor against the reference restrictions. |
-| `imagery` | `current` or `historical-naip` | Choose current USGS imagery only, or the historical/latest NAIP selector. This does not set the land use year. |
+| `imagery` | `current` or `historical-naip` | Both produce standalone HTML; see [Choose the imagery option](#choose-the-imagery-option). This does not set the land use year. |
 | `output_html` | A new external HTML filename | Relative paths save under the folder containing project.json. The builder prints the absolute result. |
-| `inputs.zone_definition` | Optional verified element-to-zone file | Omit for the basic build. Do not infer it from a subbasin polygon. |
+| `inputs.zone_definition` | Optional verified element-to-zone file | Omit for the basic build; see [Decide whether to add zones](#decide-whether-to-add-zones). Do not infer it from a subbasin polygon. |
 
 A minimal presentation file without model-specific crop labels or groups works
 **if your model has the urban component**. Save these exact contents as
@@ -203,6 +232,57 @@ ID. For example, `nonponded:GR` is valid only if `GR` is in your nonponded main'
 `CCODE` list. There is no universal initial ID for every supported model. The
 builder validates these references; missing names use model descriptions or
 neutral labels. Do not borrow another model's crop groups without checking them.
+
+### Decide Whether To Add Zones
+
+Do you want subbasin, county, or other ZoneBudget summaries? Add
+`inputs.zone_definition` to project.json before building. Without a zone file,
+**Explore by** shows only Element and Subregion, even if the companion
+presentation file already contains zone names. To add zones, put
+`zone_definition` inside `inputs`, as the last entry. Add a comma at the end of
+the line before it, and leave no comma after the new line:
+
+```json
+"inputs": {
+  "rootzone_main": "PATH_TO_MODEL/Simulation/RootZone/Model_RootZone.dat",
+  "preprocessor_main": "PATH_TO_MODEL/Preprocessor/Model_Preprocessor.in",
+  "simulation_main": "PATH_TO_MODEL/Simulation/Model.in",
+  "zone_definition": "PATH_TO_MODEL/ZoneBudget/ZBudget_Zones.DAT"
+}
+```
+
+Keep your own three main-file paths; only the `zone_definition` line is new.
+Keep the comma that already follows the closing brace of `inputs` in
+project.json. The zone filename must contain `ZBudget` or `ZoneDef` and end in
+`.DAT` or `.ZIP`.
+
+- Use a compatible horizontal definition (`ZEXTENT=1`) with at most one zone
+  assignment per model element. The viewer sums whole-element acreage, so it
+  cannot use layer-varying zones or split an element across boundaries. For a
+  layered budget, create a separate horizontal definition.
+- Zone names in the presentation file must match the numbered zones in that
+  specific definition. The builder rejects names for zone numbers absent from
+  the file, but matching names do not verify element assignments. Do not
+  assume a zone file from another model mesh is valid.
+- A custom type such as County replaces the Subbasin option; it does not add a
+  fourth mode.
+- The C2VSimFG example's subbasin names match the standard v1.5
+  `C2VSimFG_ZBudget_GWSubbasins.DAT` definition only. Verify, update, or remove
+  them for any other assignment file.
+
+Set display terms and names in the presentation file; see the
+[detailed ZoneBudget reference](README_landuse_regeneration.md#configurable-zonebudget-zones).
+
+### Choose The Imagery Option
+
+The `imagery` setting in project.json chooses the aerial imagery controls:
+
+- `current`: standalone HTML with current USGS imagery.
+- `historical-naip`: standalone HTML with a NAIP imagery-year selector.
+
+Both options embed the model land use data in one HTML file. Aerial imagery
+still needs internet access. Neither option requires serving the HTML or
+sharing a SQLite database.
 
 ### C. Build And Open The Viewer
 
@@ -227,7 +307,19 @@ viewer available. Spot-check a crop, location, and year you know you changed to
 confirm the model references picked up your updated area files. Keep your
 settings files for the next update. Advanced output choices and optional colors,
 labels, crop groups, and subbasins are in the
-[regeneration reference](README_landuse_regeneration.md).
+[regeneration reference](README_landuse_regeneration.md). To hand the build off
+to someone else, follow
+[Sharing the build settings with a colleague](README_landuse_regeneration.md#sharing-the-build-settings-with-a-colleague).
+
+### If The Viewer Is Not What You Expected
+
+| What You See | What To Check |
+| --- | --- |
+| **Explore by** shows only Element and Subregion | Check that `inputs.zone_definition` is in project.json, then rebuild. Zone names in the presentation file alone do not enable zones. See [Decide whether to add zones](#decide-whether-to-add-zones). |
+| The viewer still says v1.5 | Change `model_title` and, if desired, `export_filename_prefix` in the presentation file, then rebuild. |
+| The builder stops because the output already exists | Choose a new `output_html` name to keep the old viewer. If you are intentionally replacing a mistaken file, remove only that generated HTML, or set the documented `overwrite` option in the [regeneration reference](README_landuse_regeneration.md#project-settings-and-output-safety). |
+| You corrected a setting, but the viewer looks unchanged | Rerun the builder, close the old browser tab, and open the newly generated file. Editing JSON never updates an existing standalone HTML. |
+| PowerShell cannot find the Python executable | Complete the [one-time setup](#set-up-the-viewer-tools-once-per-windows-account), or check that the build command points to the environment you actually installed. |
 
 ## Rebuild After Updating Land Use
 
@@ -241,8 +333,8 @@ viewer.
 2. If files are still in the same places, keep the input paths and change
    `output_html` to save a new copy. For a new model folder, check the simulation,
    preprocessor, and root-zone main paths, the presentation reference, and any
-   subbasin definition. Routine acreage updates do not require changing crop
-   labels, colors, or groups.
+   [zone definition](#decide-whether-to-add-zones). Routine acreage updates do
+   not require changing crop labels, colors, or groups.
 3. Run the [shared build command](#c-build-and-open-the-viewer), open the new
    HTML, and spot-check a known acreage change. Skip Python setup if it is
    already done.
