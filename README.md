@@ -37,12 +37,15 @@ Keep these three locations separate:
 | --- | --- |
 | Viewer repository | The code and tools, including this README and [build_viewer.py](build_viewer.py). |
 | Complete IWFM model folder | The model input files, including the updated land use area files that the model's input references point to. |
-| A separate viewer-settings folder | Your project.json, its companion presentation file, and the generated `output` subfolder. |
+| A viewer-settings folder outside the repository | Your project.json, its companion presentation file, and the `output` subfolder for generated viewers and any retained SQLite snapshot and manifest. |
 
 You can run the tools from a downloaded or Git-tracked copy of the repository
 without changing any code. Routine rebuilds do not need a Git branch or commit.
 Copy the example settings into your viewer-settings folder before editing
 them, so the repository's examples stay unchanged.
+Keep static-site exports, historical reference builds, and comparison files
+outside the repository too. Keep historical references separate from new
+outputs so a rebuild cannot replace them.
 
 ### Set Up The Viewer Tools Once Per Windows Account
 

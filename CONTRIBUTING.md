@@ -2,8 +2,28 @@
 
 Write for groundwater modelers who understand IWFM conventions but may not
 know Python or this codebase. Prefer straightforward code and small changes.
-Keep real decks, edited project JSON with personal paths, environments, and
-generated databases/HTML/reports outside the repository.
+Keep operational model inputs, personal configurations, environments, and
+generated artifacts outside the repository. The [user setup guide](README.md#where-to-keep-each-set-of-files)
+and [regeneration examples](README_landuse_regeneration.md#set-external-paths)
+show how to separate source, inputs, and outputs.
+
+## Development Standards
+
+Follow [AGENTS.md](AGENTS.md) for repository instructions. The two shared
+standards below are unmodified local copies from `craig-DWR/iwfm-diversion-viewer`
+at source commit `b97efb8a1a0761b64315aa8b8d3d729742dcd4fc`.
+
+| Local standard | Version | Last change in the source repository |
+|---|---|---|
+| [Coding and Maintainability Standard](docs/coding-standard.md) | 1.1 | `421e06a8378630be922d7c88ae10b66da91a65c9` |
+| [Viewer Interface Standard](docs/viewer-interface-standard.md) | 1.0 | `bd296b9ca9b035dc2b50235e10d9e76d5387dfb8` |
+
+The interface standard sets the approved design direction, not the current
+viewer's conformance. Review proposed updates to the shared standards with
+the project owner rather than editing either copy independently. The coding
+standard does not change the current formatter settings or introduce a lint
+gate. The [improvement register](docs/improvement-register.md) tracks proposed
+work and cross-viewer coordination.
 
 ## How The Viewer Is Built
 
@@ -77,11 +97,11 @@ settings, coverage, precision differences, and what was not verified.
 
 ## Review A Change
 
-Run the tests before proposing a change. Compare original and new stored values
-when touching readers, units, or dates. Preserve stable category IDs even when
-labels change. Check group membership explicitly; do not infer irrigation or
-idle status from display text. Keep commands/defaults unless the task explicitly
-changes them. Leave automated formatting to its own PR.
+Run the tests before proposing an application change. Compare original and new
+stored values when touching readers, units, or dates. Preserve stable category
+IDs even when labels change. Check group membership explicitly; do not infer
+irrigation or idle status from display text. Keep commands/defaults unless the
+task explicitly changes them. Leave automated formatting to its own PR.
 
 ## Format Python Code
 
@@ -115,8 +135,8 @@ run the check again, and run the repository tests. Include only intended Python
 formatting changes. No VS Code extension or format-on-save setting is required.
 Ruff is a formatter here; this workflow introduces no lint gate.
 
-If using Git, inspect `git status --short` and `git diff --check` before staging;
-stage only intended source, tests, examples, and documentation. Do not commit
-real model inputs or generated viewer outputs. Read
-[the regeneration reference](README_landuse_regeneration.md) for existing
-commands and advanced configuration.
+Inspect `git status --short` and `git diff --check` before any authorized
+staging. Stage only intended files by name and inspect the staged list.
+Never rely on ignore rules alone: check for model inputs, generated databases,
+manifests, standalone HTML, static exports, private paths, and credentials.
+Keep historical reference artifacts and review evidence in external archives.

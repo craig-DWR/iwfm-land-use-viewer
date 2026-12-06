@@ -218,3 +218,16 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Backup for local files placed at the repository root by older instructions.
+# Keep operational inputs and generated artifacts outside the checkout.
+/data/
+/output/
+/project.json
+/landuse_explorer/
+/landuse_explorer_new/
+/landuse.sqlite
+/manifest.json
+/C2VSimFG_landuse_standalone.html
+/C2VSimFG_landuse_standalone_naip.html
+/landuse_standalone_naip.html

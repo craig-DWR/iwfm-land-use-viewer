@@ -3,9 +3,10 @@
 Use this reference when you already have a SQLite snapshot, need the original
 commands, or want advanced project/category options. For the recommended
 model setup instructions, see [README.md](README.md). For architecture and tests,
-see [CONTRIBUTING.md](CONTRIBUTING.md). All generated folders and edited configs
-should be outside the repository; the relative paths below illustrate the older
-command syntax, not a recommendation to commit model data or outputs.
+see [CONTRIBUTING.md](CONTRIBUTING.md). Keep model inputs, edited project and
+presentation settings, snapshots, manifests, standalone HTML, and static-site
+exports outside the repository. Keep historical references and temporary
+comparisons in separate external folders, away from outputs that may be replaced.
 
 ## Files to keep together
 
@@ -23,16 +24,34 @@ project build need [requirements-adapter.txt](requirements-adapter.txt),
 installed in an isolated environment. On Windows, open PowerShell in this
 folder. If Python is installed as `py`, substitute `py -3` in Python commands.
 
-## Regenerate HTML from an existing database
+## Set External Paths
 
-Place your built snapshot folder beside the repository scripts. The commands below assume it is called `landuse_explorer_new` and contains both `landuse.sqlite` and its matching `manifest.json`. The existing `index.html` is not used by the standalone exporter.
+Run the commands below from the repository root so the script paths work.
+Replace the example work folder with your own folder outside the repository.
 
 ```powershell
-python .\export_landuse_standalone.py --data .\landuse_explorer_new --viewer .\c2vsim_landuse_explorer_expanded.py --html .\C2VSimFG_landuse_standalone.html
-python .\export_landuse_standalone.py --data .\landuse_explorer_new --viewer .\c2vsim_landuse_explorer_naip.py --html .\C2VSimFG_landuse_standalone_naip.html
+$Work = 'C:\Path\To\ViewerWork'
+$Output = Join-Path $Work 'output'
+$Snapshot = Join-Path $Output 'landuse_explorer_new'
+New-Item -ItemType Directory -Path $Output -Force | Out-Null
 ```
 
-Use your actual snapshot folder name if different. Exporting reads the database without modifying it. Progress messages report the records compressed and the final HTML size. Existing HTML outputs at those paths are replaced.
+For an existing snapshot, set `$Snapshot` to its actual full path. For a new
+build, choose a different snapshot path if you need to keep the previous one.
+
+## Regenerate HTML from an existing database
+
+The external snapshot folder must contain both `landuse.sqlite` and its
+matching `manifest.json`. The standalone exporter does not use its `index.html`.
+
+```powershell
+python .\export_landuse_standalone.py --data $Snapshot --viewer .\c2vsim_landuse_explorer_expanded.py --html (Join-Path $Output 'C2VSimFG_landuse_standalone.html')
+python .\export_landuse_standalone.py --data $Snapshot --viewer .\c2vsim_landuse_explorer_naip.py --html (Join-Path $Output 'C2VSimFG_landuse_standalone_naip.html')
+```
+
+Exporting reads the database without modifying it. Progress messages report
+the records compressed and the final HTML size. Existing HTML outputs at
+those paths are replaced; choose new filenames to keep previous exports.
 
 Open either resulting HTML directly in a current Edge, Chrome, or Firefox browser. No Python server, SQLite file, or other accompanying files need to be distributed with it. The aerial imagery needs an internet connection; the land-use data and charts are embedded.
 
@@ -40,7 +59,8 @@ Open either resulting HTML directly in a current Edge, Chrome, or Firefox browse
 
 Skip this step if you are only regenerating HTML from an existing SQLite snapshot.
 
-Create a folder named `data` beside the scripts. It must contain one matching file for each of:
+Set `$Inputs` to the full path of a model input folder outside the repository.
+It must contain one matching file for each of:
 
 - `C2VSimFG_Nodes.dat`
 - `C2VSimFG_Elements.dat`
@@ -60,23 +80,26 @@ again on each rebuild to preserve the zone mode.
 Build one snapshot using either builder; both viewer variants use the same snapshot format:
 
 ```powershell
-python .\c2vsim_landuse_explorer_expanded.py build --input .\data --output .\landuse_explorer_new --start-year 2000 --utm-zone 10
+$Inputs = 'C:\Path\To\LegacyLandUseInputs'
+python .\c2vsim_landuse_explorer_expanded.py build --input $Inputs --output $Snapshot --start-year 2000 --utm-zone 10
 ```
 
-This creates/replaces the snapshot in `landuse_explorer_new`. Choose another output folder to keep an older snapshot. UTM zone 10N is the existing C2VSimFG default; change the option only if your node coordinates use a different supported UTM north zone.
+This creates or replaces the snapshot at `$Snapshot`. UTM zone 10N is the
+existing C2VSimFG default; change the option only if your node coordinates use
+a different supported UTM north zone.
 
 Then run the two HTML export commands above. Changing an input file does not automatically update an existing snapshot or HTML.
 
 ## Optional: view the SQLite snapshot through Python
 
 ```powershell
-python .\c2vsim_landuse_explorer_expanded.py serve --output .\landuse_explorer_new --port 8766
+python .\c2vsim_landuse_explorer_expanded.py serve --output $Snapshot --port 8766
 ```
 
 Open http://127.0.0.1:8766. For NAIP, use the other script and a separate port:
 
 ```powershell
-python .\c2vsim_landuse_explorer_naip.py serve --output .\landuse_explorer_new --port 8767
+python .\c2vsim_landuse_explorer_naip.py serve --output $Snapshot --port 8767
 ```
 
 Open http://127.0.0.1:8767. Press Ctrl+C in the corresponding PowerShell window to stop a server. Standalone HTML files do not require these servers.
@@ -133,8 +156,18 @@ lists, raw input values treated as acres, and native metre geometry. Use the
 opt-in path for verified v4.11 model inputs and model category configuration. No
 unsupported input silently falls back to the legacy reader.
 
-With `$Model`, `$Inputs`, and `$Snapshot` set to external folders, run from the
-repository root using the isolated Python executable from the main quick start:
+After completing the [main README's environment setup](README.md#set-up-the-viewer-tools-once-per-windows-account),
+run this assignment in each new PowerShell session before building or exporting
+below. You do not need to activate the environment.
+
+```powershell
+$Python = Join-Path $env:LOCALAPPDATA 'IWFM-Land-Use-Viewer/python-env/Scripts/python.exe'
+```
+
+For an opt-in build, use the external paths set above. Set `$Model` to the
+full path of the model package and `$Inputs` to an external folder for the
+optional ZoneBudget file (an empty folder if not using zones). Set
+`$Presentation` to the full path of your external category/branding JSON.
 
 ```powershell
 & $Python .\c2vsim_landuse_explorer_expanded.py build `
@@ -144,16 +177,17 @@ repository root using the isolated Python executable from the main quick start:
 	--simulation-main "$Model\Simulation\C2VSimFG.in" --model-config $Presentation
 ```
 
-`$Presentation` names your category/branding JSON. The NAIP entry point accepts
-the same build options. `--coverage-start` can replace simulation `BDT` only
-when you have verified the actual inclusive starting instant. The display start
-year must include January 1 within coverage, because that is the chart start.
+The NAIP entry point accepts the same build options. `--coverage-start` can
+replace simulation `BDT` only when you have verified the actual inclusive
+starting instant. The display start year must include January 1 within
+coverage, because that is the chart start.
 
 A static folder export is different from a standalone HTML file: it needs a
 web server and every generated file. It retains histories but precomputes
-July 1 maps. Supply external output folders:
+July 1 maps. Choose a separate external folder for the site:
 
 ```powershell
+$StaticFolder = Join-Path $Output 'static'
 & $Python .\c2vsim_landuse_explorer_expanded.py export-web --output $Snapshot --web-output $StaticFolder
 ```
 
