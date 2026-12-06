@@ -11,8 +11,8 @@ closed items record their resolution and acceptance evidence.
 |---|---|
 | L1.1 | Inventory the current viewer and assess gaps against the shared standards. Source findings do not establish current test results or browser conformance. |
 | L2.1 | Complete, December 6, 2026: adopted development standards and repository instructions, improved artifact safeguards, and recorded candidate work. |
-| L2.2 | Plan a controlled historical regression reference: evidence, comparison methods, retention, and approvals. Do not establish a baseline yet. |
-| L2.3 | Establish and verify the approved historical regression reference; keep it separate from later builds. |
+| L2.2 | Complete: plan and approve the controlled historical regression reference, its comparison methods, retention, and acceptance checks. |
+| L2.3 | Complete, December 6, 2026: L2.3a prepared and qualified the frozen reference inputs; L2.3b built and verified adapter and legacy snapshots; L2.3c exported and checked both standalone modes. The project owner accepted the reference and authorized LU-01 closeout. |
 | L3 | Make targeted technical and infrastructure improvements. Coordinate dependency and verification decisions with diversion Stage 4E. |
 | L4 | Align shared interface and presentation with diversion Stage 5 without changing land-use meaning. |
 | L5 | Prepare for release. Coordinate clean-environment, accessibility, licensing, distribution, and maintenance checks with diversion Stage 6. |
@@ -25,11 +25,17 @@ Stage names are coordination points, not approvals. Keep both repositories
 independently buildable; do not add shared runtime dependencies, require a
 common mapping library, or introduce a common application framework.
 
+The project owner reports that diversion Stage 4E.2b.2 completed with its
+first GitHub-hosted CI run passing 160 tests, including seven JavaScript
+tests. This is an implementation precedent, not an independently verified
+land-use result or a target test count. Any land-use adoption must follow
+baseline reproduction and its own compatibility checks.
+
 ## Candidates
 
 | ID | Improvement | Priority | Proposed phase | Status |
 |---|---|---|---|---|
-| LU-01 | Controlled historical regression reference | High | L2 | Open |
+| LU-01 | Controlled historical regression reference | High | L2 | Closed, December 6, 2026 |
 | LU-02 | Dependency reproducibility, Ruff, and CI alignment | Medium–High | L3 / diversion Stage 4E | Open |
 | LU-03 | Shared presentation settings and design tokens | Medium–High | L4 / diversion Stage 5 | Open |
 | LU-04 | Repository and generated-artifact safeguards | High | L2 | Closed, December 6, 2026 |
@@ -45,20 +51,32 @@ common mapping library, or introduce a common application framework.
 
 ### LU-01 — Controlled historical regression reference
 
-- **Objective and evidence:** Preserve a reproducible record of historical
-  viewer behavior before changing it. The [snapshot builder](../landuse_viewer_backend.py)
-  records input hashes and dates, but L1.1 found no documented or tracked
-  controlled land-use baseline. Reproducing historical output does not
-  establish scientific correctness; that is a separate review (LU-08).
-- **Dependencies and uncertainty:** Obtain owner approval of the reference
-  dataset, access, retention location, and comparison methods in L2.2. No
-  dataset was selected or processed in L2.1; external reference availability
-  and appropriate numerical tolerances remain unknown.
-- **Preliminary acceptance:** In L2.3, retain the approved input inventory and
-  hashes, source revision, environment, build settings, snapshot and manifest,
-  standalone exports, and representative numerical, geographic, and browser
-  checks. Record what requires exact identity and what should be compared
-  numerically or by observable behavior, with reasons for any tolerance.
+- **Resolution (Closed, December 6, 2026):** Established the controlled
+  C2VSimFG v1.5 reference in the external `regression-reference-v1.5`
+  archive. The owner completed the L2.3c manual checklist, confirmed that both
+  standalone viewers operated as expected, approved the reference, and
+  authorized LU-01 closeout.
+- **Acceptance evidence:** L2.3a records the frozen 14-file input closure,
+  configuration, and verified environment; its focused suite passed 85 tests.
+  L2.3b reports exact agreement across 3,416,385 element-area records,
+  23,849,621 category values, and 49,111 regional/zone aggregate values, with
+  byte-identical SQLite files. L2.3c records the additional 2000/2024
+  date/category/API checks, the 22-category irrigated group, and browser
+  verification. Independent review of all three technical evidence packages
+  is complete.
+- **Reference identity and preservation:** The accepted software reference is
+  commit `bebc4ac6c96c2d665cb680ff542e9877390d7a3c`. The adapter snapshot is
+  the primary numerical reference; the legacy snapshot is retained as
+  comparative evidence. Both standalone imagery variants are accepted
+  functional references. Preserve the frozen inputs, manifests, snapshots,
+  configurations, viewer files, original executed analyzer, corrected
+  reusable analyzer, and all prior review evidence. Future builds must use
+  separate output paths and must not overwrite accepted artifacts.
+- **Qualification:** This reference records reproducible behavior and parity;
+  it does not establish scientific correctness, publicly distributed
+  release identity, external-release acceptance, or accessibility
+  certification. Continue LU-08 as the independent technical correctness
+  review.
 
 ### LU-02 — Dependency reproducibility, Ruff, and CI alignment
 
@@ -71,9 +89,19 @@ common mapping library, or introduce a common application framework.
   LU-05. Decide supported Python coverage, whether a lock is appropriate, and
   where tests and any lint checks should run. Do not assume a new package
   version or CI browser is needed.
-- **Preliminary acceptance:** Document and demonstrate a repeatable setup and
-  run the approved focused checks with synthetic fixtures. Document which
-  formatter, test, and any lint gates apply without changing build behavior.
+- **Preliminary acceptance:** First reproduce the accepted L2.3 baseline.
+  Then evaluate dependency changes independently. Use `requirements.txt` for
+  direct runtime dependencies, `constraints.txt` for tested pinned runtime
+  and transitive dependencies, and `requirements-dev.txt` for development
+  tools, using standard Python and pip tooling. Demonstrate a clean-environment
+  setup, controlled upgrades, and explicit verified Python/platform
+  compatibility; do not automatically adopt diversion Python or package
+  versions. Align formatting checks and maintained automated tests with
+  Stage 4E, using synthetic fixtures only and no operational model inputs.
+  Keep workflow permissions minimal and pin GitHub Actions to commit SHAs.
+  Report browser availability and skipped checks explicitly. Add lint gates
+  only if justified; do not change build behavior or treat diversion's test
+  count as a target.
 
 ### LU-03 — Shared presentation settings and design tokens
 
@@ -84,10 +112,18 @@ common mapping library, or introduce a common application framework.
 - **Dependencies and uncertainty:** Coordinate with diversion Stage 5 and
   LU-12. The [interface standard](viewer-interface-standard.md#12-configurable-design-system)
   sets the direction; the token schema is not yet approved.
-- **Preliminary acceptance:** Show that a shared map boundary color can be
-  changed through configuration alone, followed by rebuilding and visual
-  checks in both imagery modes. Keep readers, category colors, and technical
-  results unchanged.
+- **Preliminary acceptance:** Coordinate saved project JSON conventions as
+  diversion's configuration work proceeds. Separate model configuration,
+  descriptive dataset metadata, and presentation settings; record structured
+  dataset identity and development/release status, and validate configuration
+  strictly. Align common keys, path resolution, metadata responsibilities,
+  and portable provenance through joint review, without deciding literal
+  field names or schemas in this task. Alignment is bidirectional: preserve
+  useful existing land-use configuration capabilities rather than assuming
+  diversion conventions supersede them. Show that a shared map boundary
+  color can be changed through configuration alone, followed by rebuilding
+  and visual checks in both imagery modes. Keep readers, category
+  identities/colors, and technical results unchanged.
 
 ### LU-04 — Repository and generated-artifact safeguards
 
@@ -113,10 +149,12 @@ common mapping library, or introduce a common application framework.
   and coordinate version decisions with LU-02. Diversion findings on strict
   mode, numeric notation, and zone validation suggest cases to check, not
   confirmed land-use failures. Public API coverage is not yet established.
-- **Preliminary acceptance:** Compare current and candidate public readers
-  and existing guards using synthetic edge cases and the approved reference.
-  Document compatibility, retained workarounds, and actionable diagnostics
-  before recommending any reader or package change.
+- **Preliminary acceptance:** Prefer public `iwfm-io` APIs where technically
+  appropriate. Compare current and candidate readers and existing guards
+  using synthetic edge cases and the approved reference. Record actual
+  installed reader versions and portable input-hash provenance. Document
+  compatibility, retained workarounds, and actionable diagnostics before
+  recommending any reader or package change.
 
 ### LU-06 — Clean-environment and external-user acceptance
 
@@ -129,9 +167,14 @@ common mapping library, or introduce a common application framework.
   LU-12, and LU-13. The supported browser and platform test matrix remains
   to be agreed.
 - **Preliminary acceptance:** A user without local developer settings can
-  install, build, and open the viewer; check representative selections,
-  aggregation and exports in both imagery modes, including offline data
-  access and understandable imagery failure behavior. Record limitations.
+  reproduce the existing baseline in a clean environment, install and build
+  with standard Python/pip tooling, and open the viewer. Check representative
+  selections, aggregation, and exports in both imagery modes, including
+  offline land-use data and understandable imagery failure behavior. State
+  verified Python/platform/browser compatibility and report browser
+  availability and skipped checks explicitly. Owner acceptance of the
+  regression reference is not release acceptance; record remaining
+  limitations.
 
 ### LU-07 — Shared development standards and repository instructions
 
@@ -174,7 +217,12 @@ common mapping library, or introduce a common application framework.
 - **Preliminary acceptance:** Document use cases, compatibility, and
   safeguards for both paths, then compare retention and consolidation
   options. Recommend a change only with supporting evidence and an
-  approved migration plan. Neither path is presumed removable.
+  approved migration plan. The L2.3 parity result—3,416,385 element-area
+  records, 23,849,621 category values, and 49,111 aggregate values matched
+  for the frozen input set—is evidence of parity for that case, not proof
+  that either path is unnecessary. Complete an independent compatibility
+  and migration assessment before retiring either path. Neither path is
+  presumed removable.
 
 ### LU-10 — Targeted Python maintainability improvements
 
@@ -186,8 +234,12 @@ common mapping library, or introduce a common application framework.
   and use LU-01 and synthetic tests for comparison. The best boundaries
   depend on the work that needs to change, not on module length alone.
 - **Preliminary acceptance:** Make small changes with clear responsibilities,
-  traceable units and conventions, and focused tests. Show that preserved
-  technical behavior and payload schemas match the reference.
+  traceable units and conventions, and focused tests. Follow Coding and
+  Maintainability Standard v1.1 and apply Ruff 0.14.3 formatting with its
+  preferred 100-character line length, double quotes, spaces, and LF line
+  endings. Keep formatting-only changes separate from substantive logic
+  changes. Show that preserved technical behavior and payload schemas match
+  the reference.
 
 ### LU-11 — JavaScript maintainability and automated browser verification
 
@@ -200,8 +252,11 @@ common mapping library, or introduce a common application framework.
   with L4 work (LU-03/LU-12). Browser tooling and CI scope are not yet decided.
 - **Preliminary acceptance:** Record baseline interactions, then exercise
   selection, charts, exports, and imagery controls in both imagery modes
-  with updated code. Keep standalone HTML and preserve its technical results;
-  do not introduce a frontend toolchain merely to reformat source.
+  with updated code. Maintain appropriate JavaScript and browser checks,
+  synthetic-only fixtures, and clear reporting of browser availability or
+  skipped tests. Do not impose diversion's 160-test count as a target. Keep
+  standalone HTML and preserve its technical results; do not introduce a
+  frontend toolchain merely to reformat source.
 
 ### LU-12 — Interface, version metadata, charts, accessibility, and export alignment
 
@@ -214,8 +269,13 @@ common mapping library, or introduce a common application framework.
   have not been assessed against the standard.
 - **Preliminary acceptance:** Verify the approved layout, navigation, map
   styles, chart readouts, and export conventions where applicable. Show
-  distinct software, interface, dataset, and schema version information in
-  the appropriate interface or provenance records. Check focus, keyboard
+  distinct software, interface, dataset, and schema version information and
+  structured dataset identity/development-release status in the appropriate
+  interface or provenance records. Coordinate saved project configuration,
+  descriptive metadata, presentation settings, and portable provenance
+  (including actual reader versions and input hashes) with diversion Stage 5
+  as its configuration conventions evolve. Keep repositories independently
+  buildable and configuration meanings separate. Check focus, keyboard
   operation, and readable status messages without changing technical meaning.
 
 ### LU-13 — Release, licensing, technical documentation, and maintenance practices
@@ -228,6 +288,9 @@ common mapping library, or introduce a common application framework.
   LU-06, LU-08, and LU-12. The applicable license, third-party redistribution
   terms, and responsibility for maintenance require owner decisions.
 - **Preliminary acceptance:** Record approved licensing and distribution
-  terms, versions and provenance, intended support and limitations, release
-  verification results, and maintenance responsibilities. Explain technical
-  interpretation, online imagery dependencies, and data-sharing limits.
+  terms, verified Python/platform compatibility, versions and portable
+  provenance, intended support and limitations, release verification
+  results, and maintenance responsibilities. Explain technical
+  interpretation, online imagery dependencies, data-sharing limits, and that
+  owner acceptance of the historical reference is not external-release
+  acceptance or accessibility certification.
