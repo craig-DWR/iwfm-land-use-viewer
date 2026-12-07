@@ -168,6 +168,16 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(source.input_unit, "square_feet")
         self.assertAlmostEqual(source.values_at(datetime(2019, 7, 1)).loc[1].iloc[0], 11 / 43560)
 
+    def test_negative_acreage_is_rejected(self):
+        self.area_path.write_text(
+            self.area_path.read_text().replace("1 11 22 33", "1 -5 22 33"),
+            encoding="utf-8",
+        )
+        with self.assertRaisesRegex(
+            InputValidationError, r"nonponded_area\.dat: acreage must be finite and nonnegative"
+        ):
+            self.adapter().read_source("nonponded")
+
     def test_unverified_factor_is_rejected(self):
         for factor in [0, 2, -1]:
             with self.subTest(factor=factor):

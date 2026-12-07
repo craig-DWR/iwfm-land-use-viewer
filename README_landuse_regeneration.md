@@ -77,6 +77,20 @@ It must contain one matching file for each of:
 
 The prefixes may differ, but the distinguishing filename portions (Nodes, Elements, NonPondedCrop_Area, and so on) must remain. Each DAT may instead be a ZIP containing one DAT. Do not leave both DAT and ZIP alternatives, or multiple versions of the same input, in the input folder.
 
+The legacy reader expects the four C2VSimFG area-file header fields in order:
+`FACT`, `NSP`, `NFQ`, and `DSSFL`. On the documented square-foot model basis,
+`FACT=43560` means the inline values are already acres. Use `NFQ=0` for a
+nonrepeating time series and leave `DSSFL` blank with a slash-led line such as
+`/ DSSFL`. Use the [iwfm-io adapter](#opt-in-reader-and-static-export) for
+supported `FACT=1` inputs in square feet. The legacy reader rejects fractional
+inputs (`FACT=0`), other factors, recurring timelines, and DSS input.
+
+Zero acreage is valid. The legacy reader rejects negative and nonfinite
+acreage in records retained for the snapshot; it does not validate acreage
+values in discarded historical records. Both builders reject nonfinite node
+coordinates and nonfinite or nonpositive computed element areas before
+writing the SQLite database.
+
 For optional zone exploration, also include a verified element-based
 ZoneBudget definition, such as `ZBudget_C2VSimFG_GSP_Subbasins.DAT`. Its
 filename must contain `ZBudget` or `ZoneDef`. Membership and boundaries come
@@ -114,7 +128,10 @@ Open http://127.0.0.1:8767. Press Ctrl+C in the corresponding PowerShell window 
 
 - The map's display year is the condition on July 1, not a water-year average.
 - IWFM input timestamps mark interval ends. For example, `09/30/2024_24:00` ends the interval at midnight starting October 1, 2024.
-- A rebuild with start year 2000 retains blocks with normalized endpoints from January 1, 1999 onward. It does not retain the full historical input file.
+- A rebuild with start year 2000 retains blocks with normalized endpoints from January 1, 1999 onward. Keeping preceding endpoints helps locate the interval containing January 1, 2000, where charts and CSV start. The first retained endpoint is not necessarily the first endpoint in the original file; neither establishes the beginning of input coverage.
+- The legacy build has no verified coverage-start metadata. Before choosing a
+  display year, verify that each input source covers January 1 of that year;
+  an endpoint later than January 1 is not sufficient evidence by itself.
 - The standalone exporter preserves all dates and float32 acreage values stored in the snapshot; it does not replace the time series with July 1 samples.
 - Regional totals are calculated from element records in the standalone viewer. Identical acreage vectors are stored once and referenced by compressed indices.
 - Imagery year is independent of land-use year. Historical NAIP choices are fixed-year layers; Latest NAIP is an updating USDA service.
@@ -158,9 +175,10 @@ The right-panel Go to suggestions follow Explore by: element IDs in Element mode
 ## Opt-In Reader And Static Export
 
 The original scripts default to the legacy C2VSimFG parser: four fixed source
-lists, raw input values treated as acres, and native metre geometry. Use the
-opt-in path for verified v4.11 model inputs and model category configuration. No
-unsupported input silently falls back to the legacy reader.
+lists, inline `FACT=43560` acreage, and native metre geometry. Prefer the
+adapter for verified v4.11 model inputs, including `FACT=1` square-foot values,
+and model category configuration. No unsupported adapter input silently falls
+back to the legacy reader.
 
 After completing the [main README's environment setup](README.md#set-up-the-viewer-tools-once-per-windows-account),
 run this assignment in each new PowerShell session before building or exporting
@@ -185,8 +203,12 @@ optional ZoneBudget file (an empty folder if not using zones). Set
 
 The NAIP entry point accepts the same build options. `--coverage-start` can
 replace simulation `BDT` only when you have verified the actual inclusive
-starting instant. The display start year must include January 1 within
-coverage, because that is the chart start.
+starting instant. It is the lower coverage bound used for each source. The
+build rejects a chart start (January 1 of the display start year) earlier than
+that bound. Each source still has its own interval endpoints and final coverage.
+For arbitrary IWFM inputs, no verified general method has been established
+for inferring a source-specific initial coverage boundary from interval
+endpoints alone, including whether a source starts later than `BDT`.
 
 A static folder export is different from a standalone HTML file: it needs a
 web server and every generated file. It retains histories but precomputes

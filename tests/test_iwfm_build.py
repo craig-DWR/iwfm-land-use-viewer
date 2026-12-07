@@ -3,7 +3,9 @@ import sqlite3
 import struct
 import subprocess
 import sys
+import tempfile
 import unittest
+import zipfile
 from contextlib import closing
 from datetime import datetime
 from pathlib import Path
@@ -14,6 +16,132 @@ import pandas as pd
 
 import test_iwfm_input_adapter as fixtures
 from iwfm_build import AdapterBuild, store_source
+from landuse_viewer_backend import geometry, parse_area
+
+
+class LegacyAreaTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.path = Path(temporary.name) / "Urban_Area.dat"
+        self.connection = sqlite3.connect(":memory:")
+        self.addCleanup(self.connection.close)
+        self.connection.execute(
+            "CREATE TABLE areas(source TEXT,effective TEXT,element INTEGER,vals BLOB)"
+        )
+
+    def parse(self, content, *, zipped=False):
+        path = self.path
+        if zipped:
+            path = path.with_suffix(".zip")
+            with zipfile.ZipFile(path, "w") as archive:
+                archive.writestr(self.path.name, content)
+        else:
+            path.write_text(content, encoding="utf-8")
+        return parse_area(self.connection, "urban", path, "2019-01-01", {1})
+
+    def test_dat_and_single_dat_zip_preserve_retained_positive_and_zero_acreage(self):
+        for zipped in (False, True):
+            with self.subTest(zipped=zipped):
+                self.connection.execute("DELETE FROM areas")
+                dates = self.parse(
+                    "#4.0\nC area specs\n\n4.356D4 / FACTLNU\n"
+                    "* time tracking\n2 / NSPLNU\n+0/ NFQLNU\n   / DSSFL\n"
+                    "C historical value is outside the numerical validation scope\n"
+                    "09/30/2017_24:00 1 -5\n09/30/2019_24:00 1 2.25\n"
+                    "09/30/2020_24:00 1 0\n",
+                    zipped=zipped,
+                )
+                self.assertEqual(dates, ["2017-10-01", "2019-10-01", "2020-10-01"])
+                stored = self.connection.execute(
+                    "SELECT effective, element, vals FROM areas ORDER BY effective"
+                )
+                self.assertEqual(
+                    [(end, element, struct.unpack("<f", blob)[0]) for end, element, blob in stored],
+                    [("2019-10-01", 1, 2.25), ("2020-10-01", 1, 0.0)],
+                )
+
+    def test_rejects_negative_and_nonfinite_retained_acreage_with_record_identity(self):
+        for value in ("-5", "NaN", "inf"):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(
+                    ValueError,
+                    r"Urban_Area\.dat:6: element 1, category U: acreage must be finite and nonnegative",
+                ):
+                    self.parse(f"43560\n1\n0\n / DSSFL\nC data\n09/30/2019_24:00 1 {value}\n")
+                self.assertEqual(
+                    self.connection.execute("SELECT COUNT(*) FROM areas").fetchone()[0], 0
+                )
+
+    def test_rejects_unsupported_factors_before_reading_records(self):
+        for factor in ("0", "1", "2"):
+            with self.subTest(factor=factor):
+                with self.assertRaisesRegex(
+                    ValueError, rf"Urban_Area\.dat:1:.*FACT=43560, got '{factor}'.*iwfm-io"
+                ):
+                    self.parse(f"{factor} / FACTLNU\n1\n0\n / DSSFL\nnot an acreage record\n")
+
+    def test_rejects_recurrence_and_dss_references(self):
+        for frequency, dssfl, message in (
+            ("12", "/ DSSFL", r"dat:3:.*NFQ=0.*no repetition.*'12'"),
+            ("0", "time-series.dss / DSSFL", r"dat:4:.*DSS inputs.*time-series\.dss"),
+            ("0", "/inputs/areas.dss / DSSFL", r"dat:4:.*DSS inputs.*areas\.dss"),
+        ):
+            with self.subTest(frequency=frequency, dssfl=dssfl):
+                with self.assertRaisesRegex(ValueError, message):
+                    self.parse(f"43560\n1\n{frequency}\n{dssfl}\n09/30/2019_24:00 1 2\n")
+
+    def test_missing_or_malformed_required_header_fields_are_rejected(self):
+        for header, message in (
+            ("", "missing.*FACT"),
+            ("43560\n", "missing.*NSP"),
+            ("43560\n1\n", "missing.*NFQ"),
+            ("43560\n1\n0\n", "missing.*DSSFL"),
+            ("not-a-number\n1\n0\n / DSSFL\n", "malformed.*FACT"),
+            ("/ FACTLNU\n1\n0\n / DSSFL\n", "malformed.*FACT"),
+            ("43560\nnot-an-integer\n0\n / DSSFL\n", "malformed.*NSP"),
+            ("43560\n1\nnot-an-integer\n / DSSFL\n", "malformed.*NFQ"),
+        ):
+            with self.subTest(header=header):
+                with self.assertRaisesRegex(ValueError, rf"Urban_Area\.dat.*{message}"):
+                    self.parse(header + "\nC data\n09/30/2019_24:00 1 2\n")
+
+
+class GeometryTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        directory = Path(temporary.name)
+        self.nodes = directory / "nodes.dat"
+        self.elements = directory / "elements.dat"
+
+    def read_triangle(self, coordinates, order="1 2 3"):
+        self.nodes.write_text(f"3\n3.2808\n{coordinates}", encoding="utf-8")
+        self.elements.write_text(f"1\n1\n7 {order} 0 1\n", encoding="utf-8")
+        return geometry(self.nodes, self.elements)
+
+    def test_triangle_area_in_native_square_metres_for_either_winding(self):
+        for order in ("1 2 3", "1 3 2"):
+            with self.subTest(order=order):
+                [(element, region, area, _)] = self.read_triangle("1 0 0\n2 10 0\n3 0 8\n", order)
+                self.assertEqual((element, region, area), (7, 1, 40.0))
+
+    def test_rejects_nonfinite_coordinates_with_node_identity(self):
+        for x, y in (("NaN", "0"), ("0", "inf"), ("-inf", "8")):
+            with self.subTest(x=x, y=y):
+                with self.assertRaisesRegex(ValueError, r"nodes\.dat: node 2.*nonfinite"):
+                    self.read_triangle(f"1 0 0\n2 {x} {y}\n3 0 8\n")
+
+    def test_rejects_zero_and_overflowed_area_with_element_identity(self):
+        for coordinates, area in (
+            ("1 0 0\n2 10 0\n3 20 0\n", r"0\.0"),
+            ("1 0 0\n2 1e308 0\n3 0 1e308\n", "inf"),
+        ):
+            with self.subTest(area=area):
+                with self.assertRaisesRegex(
+                    ValueError, rf"elements\.dat: element 7.*finite, positive.*computed {area}"
+                ):
+                    self.read_triangle(coordinates)
 
 
 class BuildTests(unittest.TestCase):

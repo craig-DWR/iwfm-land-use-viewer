@@ -206,6 +206,25 @@ class ProjectTests(unittest.TestCase):
         self.assertTrue((project.snapshot_directory / "landuse.sqlite").is_file())
         self.assertTrue(project.output_html.is_file())
 
+    def test_collinear_geometry_cannot_reach_snapshot_or_viewer(self):
+        self.prepare_deck()
+        (self.directory / "nodes.dat").write_text(
+            "4\n3.2808\n1 500000 4400000\n2 500100 4400000\n3 500200 4400000\n4 500000 4400100\n",
+            encoding="utf-8",
+        )
+        self.config["snapshot_directory"] = "retained"
+        project = self.load()
+        command = Path(__file__).resolve().parents[1] / "build_viewer.py"
+        result = subprocess.run(
+            [sys.executable, "-B", str(command), "--config", str(self.path)],
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertRegex(result.stderr, r"elements\.dat: element 1.*finite, positive.*0\.0")
+        self.assertFalse((project.snapshot_directory / "landuse.sqlite").exists())
+        self.assertFalse(project.output_html.exists())
+
     def test_unsupported_source_factor_fails_before_snapshot_creation(self):
         from build_viewer import build_project
 

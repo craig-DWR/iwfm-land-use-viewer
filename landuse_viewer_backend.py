@@ -5,8 +5,8 @@ Build: python c2vsim_landuse_explorer_expanded.py build --input DIR --output DIR
 Serve: python c2vsim_landuse_explorer_expanded.py serve --output DIR
 The input directory must contain Nodes, Elements, and the four *_Area files.
 An optional ZBudget zone-definition DAT adds subbasin aggregation.
-NonPondedCrop_Area may instead be in a ZIP archive. Input header version text is
-ignored; the data and input SHA-256 hashes determine the snapshot.
+Inputs may be ZIP archives containing one DAT each. Legacy area files require
+C2VSimFG inline acreage (FACT=43560, NFQ=0, blank DSSFL).
 """
 
 import argparse
@@ -20,12 +20,15 @@ import sqlite3
 import struct
 import sys
 import zipfile
+from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date, timedelta
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
+
+SQUARE_FEET_PER_ACRE = 43560
 
 SOURCES = {
     "nonponded": (
@@ -177,11 +180,15 @@ def lines(path):
             yield f
 
 
+def numbered_input_rows(stream):
+    for lineno, line in enumerate(stream, 1):
+        row = line.strip()
+        if row and not re.match(r"^[Cc](?:\s|[*-]|$)", row) and not row.startswith(("#", "*")):
+            yield lineno, row
+
+
 def noncomments(stream):
-    for line in stream:
-        s = line.strip()
-        if s and not re.match(r"^[Cc](?:\s|[*-]|$)", s) and not s.startswith(("#", "*")):
-            yield s
+    return (row for _, row in numbered_input_rows(stream))
 
 
 def geometry(nodes_path, elements_path):
@@ -193,7 +200,11 @@ def geometry(nodes_path, elements_path):
         nodes = {}
         for _ in range(n):
             v = next(rows).split()
-            nodes[int(v[0])] = (float(v[1]), float(v[2]))
+            node_id = int(v[0])
+            x, y = float(v[1]), float(v[2])
+            if not math.isfinite(x) or not math.isfinite(y):
+                raise ValueError(f"{nodes_path.name}: node {node_id} has nonfinite coordinates")
+            nodes[node_id] = (x, y)
     with lines(elements_path) as stream:
         rows = iter(noncomments(stream))
         ne = int(next(rows).split("/")[0])
@@ -218,6 +229,11 @@ def geometry(nodes_path, elements_path):
                 )
                 / 2
             )
+            if not math.isfinite(area) or area <= 0:
+                raise ValueError(
+                    f"{elements_path.name}: element {eid} must have finite, positive area; "
+                    f"computed {area} square metres"
+                )
             elements.append((eid, region, area, xy))
     if len(elements) != ne or len({e[0] for e in elements}) != ne:
         raise ValueError("Element count or IDs inconsistent")
@@ -380,6 +396,43 @@ def utm_to_web_mercator(easting, northing, zone=10):
     return [a * lon, a * math.log(math.tan(math.pi / 4 + lat / 2))]
 
 
+def validate_legacy_area_header(path: Path, rows: Iterator[tuple[int, str]]) -> None:
+    """Check the four positional fields before reading inline C2VSimFG acreage."""
+    for field in ("FACT", "NSP", "NFQ", "DSSFL"):
+        record = next(rows, None)
+        if record is None:
+            raise ValueError(f"{path.name}: missing legacy area header field {field}")
+        lineno, row = record
+        location = f"{path.name}:{lineno}"
+        if DATE_RE.match(row.split()[0]):
+            raise ValueError(f"{location}: missing legacy area header field {field} before data")
+        if field == "DSSFL":
+            # A slash marks a blank entry; a slash inside a file path is not a blank entry.
+            if not re.match(r"^/(?:\s|DSSFL(?=\s|$)|$)", row, re.I):
+                raise ValueError(
+                    f"{location}: DSS inputs are unsupported; leave DSSFL blank as '/ DSSFL', "
+                    f"got {row!r}"
+                )
+            continue
+        value = row.partition("/")[0].strip()
+        try:
+            number = float(value.upper().replace("D", "E")) if field == "FACT" else int(value)
+        except ValueError as error:
+            raise ValueError(
+                f"{location}: malformed legacy area header {field}: {value!r}"
+            ) from error
+        if field == "FACT" and number != SQUARE_FEET_PER_ACRE:
+            raise ValueError(
+                f"{location}: legacy C2VSimFG acreage requires FACT={SQUARE_FEET_PER_ACRE}, "
+                f"got {value!r}. Element-area fractions are unsupported. "
+                "Use the iwfm-io adapter for supported FACT=1 square-foot inputs."
+            )
+        if field == "NFQ" and number != 0:
+            raise ValueError(
+                f"{location}: legacy acreage requires NFQ=0 (no repetition), got {value!r}"
+            )
+
+
 def parse_area(conn, source, path, min_date, valid_ids):
     codes = SOURCES[source][1]
     inserted = 0
@@ -388,20 +441,16 @@ def parse_area(conn, source, path, min_date, valid_ids):
     count = 0
     pending = []
     with lines(path) as stream:
-        for lineno, line in enumerate(stream, 1):
-            v = line.split()
-            if (
-                not v
-                or re.match(r"^[Cc](?:\s|[*-]|$)", line.strip())
-                or v[0].startswith(("#", "*"))
-            ):
-                continue
+        rows = numbered_input_rows(stream)
+        validate_legacy_area_header(path, rows)
+        for lineno, row in rows:
+            v = row.split()
             if DATE_RE.match(v[0]):
                 last_date = datestamp(v.pop(0))
                 dates.append(last_date)
                 count = 0
             if last_date is None:
-                continue
+                raise ValueError(f"{path.name}:{lineno}: expected a dated row after DSSFL")
             if len(v) != len(codes) + 1:
                 raise ValueError(
                     f"{path.name}:{lineno}: expected element plus {len(codes)} areas, got {len(v)} fields"
@@ -412,8 +461,12 @@ def parse_area(conn, source, path, min_date, valid_ids):
                 raise ValueError(f"{path.name}:{lineno}: unknown element {eid}")
             if last_date >= min_date:
                 vals = [float(x) for x in v[1:]]
-                if not all(math.isfinite(x) for x in vals):
-                    raise ValueError(f"{path.name}:{lineno}: nonfinite area")
+                for code, value in zip(codes, vals):
+                    if not math.isfinite(value) or value < 0:
+                        raise ValueError(
+                            f"{path.name}:{lineno}: element {eid}, category {code}: "
+                            f"acreage must be finite and nonnegative, got {value}"
+                        )
                 pending.append((source, last_date, eid, struct.pack("<" + "f" * len(vals), *vals)))
                 if len(pending) >= 10000:
                     conn.executemany("INSERT INTO areas VALUES (?,?,?,?)", pending)

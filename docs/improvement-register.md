@@ -50,7 +50,7 @@ adopting any of these conventions.
 | LU-05 | IWFM package compatibility, public readers, and private API dependency review | High | L3 | Open |
 | LU-06 | Clean-environment and external-user acceptance | High before release | L5 | Open |
 | LU-07 | Shared development standards and repository instructions | High | L2 | Closed, December 6, 2026 |
-| LU-08 | Targeted technical correctness review | High | Early L3 | Open |
+| LU-08 | Targeted technical correctness review | High | Early L3 | Closed, December 7, 2026 |
 | LU-09 | Evaluate continued need for separate legacy and adapter processing paths | Medium–High | L3 | Open |
 | LU-10 | Targeted Python maintainability improvements | Medium | L3 | Open |
 | LU-11 | JavaScript maintainability and automated browser verification | Medium–High | L2 baseline / L4 implementation | Open |
@@ -241,19 +241,37 @@ adopting any of these conventions.
 
 ### LU-08 — Targeted technical correctness review
 
-- **Objective and evidence:** Check that reported values reflect documented
-  input meaning. The [date and data conventions](../README_landuse_regeneration.md#date-and-data-conventions)
-  and [viewer interpretation](../README.md#viewer-controls-and-interpretation)
-  describe July 1 queries, interval-end timestamps, acreage and percentages,
-  and zone selection. L1.1 did not independently verify correctness.
-- **Dependencies and uncertainty:** Use the LU-01 reference, small synthetic
-  cases, and authoritative IWFM evidence where available. Record unresolved
-  interpretation separately from disagreements with past behavior.
-- **Preliminary acceptance:** Review temporal conventions and per-source
-  coverage, category identities and groups, units, acreage and percentage
-  calculations, missing versus zero, and geographic aggregation. Trace
-  representative values from input through storage to displayed results and
-  CSV/PNG exports; explain discrepancies and seek approval for corrections.
+- **Resolution (Closed, December 7, 2026):** L3.2a completed the targeted
+  technical inventory and independent source review. L3.2b exercised compact
+  synthetic inputs through the readers, snapshot, API, viewer, chart, and CSV
+  paths where practical. L3.2c implemented the approved validation corrections,
+  focused regression tests, and coverage documentation. Independent review
+  accepted the implementation and verification; no further L3.2c changes were
+  requested.
+- **Maintained verification:** The complete suite passed 95 tests with no
+  failures, errors, or skips; Ruff formatting verification passed. One legacy
+  and one adapter candidate snapshot were built from the frozen LU-01 inputs.
+  Each SQLite database was 219,484,160 bytes with SHA-256
+  `f49d467f33d514f743f611caf6ecc5911270da0afc5355d3ebdda36bc78e656c`;
+  both candidate manifests were byte-identical to their respective accepted
+  references. Frozen reference artifacts and the accepted synthetic evidence
+  remained unchanged. No simulation or full keyed comparison was needed.
+- **Finding dispositions:** LU08-F01 negative retained acreage validation and
+  LU08-F03 shared nonpositive/nonfinite geometry validation were corrected and
+  verified. LU08-F08 unsupported legacy area-file settings are rejected with
+  actionable diagnostics. LU08-F02 retains supported temporal and interval
+  behavior; documentation records the coverage qualifications and unresolved
+  source-specific initial-coverage question. LU08-F05 aggregation and display
+  arithmetic were accepted for the tested cases; preserve its synthetic and
+  browser fixture for LU-11.
+- **Separate work:** LU08-F04 remains a separate operational geographic
+  input-data review. Transfer LU08-F06 reader compatibility and private API
+  evaluation to LU-05. Retain LU08-F07 output-publication questions for the
+  future architecture and output-protection assessment.
+- **Qualification:** These checks support the tested viewer behavior within
+  its documented input contract. They do not establish the scientific
+  suitability of operational geographic assignments, generic compatibility
+  with arbitrary IWFM inputs, or external-release acceptance.
 
 ### LU-09 — Evaluate continued need for separate legacy and adapter processing paths
 
