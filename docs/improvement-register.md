@@ -51,7 +51,7 @@ adopting any of these conventions.
 | LU-06 | Clean-environment and external-user acceptance | High before release | L5 | Open |
 | LU-07 | Shared development standards and repository instructions | High | L2 | Closed, December 6, 2026 |
 | LU-08 | Targeted technical correctness review | High | Early L3 | Closed, December 7, 2026 |
-| LU-09 | Evaluate continued need for separate legacy and adapter processing paths | Medium–High | L3 | Open |
+| LU-09 | Legacy input-reader retirement and adapter consolidation | Medium–High | L3 | Open |
 | LU-10 | Targeted Python maintainability improvements | Medium | L3 | Open |
 | LU-11 | JavaScript maintainability and automated browser verification | Medium–High | L2 baseline / L4 implementation | Open |
 | LU-12 | Interface, version metadata, charts, accessibility, and export alignment | Medium–High | L4 / diversion Stage 5 | Open |
@@ -144,6 +144,12 @@ adopting any of these conventions.
 - **Dependencies and uncertainty:** Coordinate with diversion Stage 5 and
   LU-12. The [interface standard](viewer-interface-standard.md#12-configurable-design-system)
   sets the direction; no new schema or design token is approved here.
+- **Reader migration and defaults (owner direction, December 7, 2026):**
+  Adapter builds without model configuration may remain temporarily for
+  C2VSimFG compatibility, but recommend configuration-driven regeneration for
+  all new workflows. Address explicit ZoneBudget file selection and
+  consequential model-specific defaults with LU-12. Do not silently
+  generalize C2VSimFG-specific defaults to other IWFM models.
 - **Preliminary acceptance:** Before implementation, assess a saved-project
   convention with an independent integer schema version; structured dataset
   identity (`model`, `dataset_id`, `version_label`, `status`, and optional
@@ -252,6 +258,18 @@ adopting any of these conventions.
   availability and skipped checks explicitly. Owner acceptance of the
   regression reference is not release acceptance; record remaining
   limitations.
+- **External-user acceptance (owner direction, December 7, 2026):** The
+  intended audience includes DWR staff generating official C2VSimFG viewers,
+  GSAs and consultants using generated viewers, consultants regenerating
+  viewers from modified C2VSimFG inputs, and modelers of other IWFM model
+  domains. Before public release, regenerate a viewer from a representative
+  non-C2VSimFG IWFM model. Preferably, an independent technical user follows
+  only the published installation and regeneration documentation without
+  modifying application code. The representative model and tester have not
+  been selected. Limit compatibility claims to verified supported input
+  conventions; one successful model does not establish general IWFM
+  compatibility. Select the representative model and independent tester
+  during LU-06 preparation.
 
 ### LU-07 — Shared development standards and repository instructions
 
@@ -300,19 +318,82 @@ adopting any of these conventions.
   suitability of operational geographic assignments, generic compatibility
   with arbitrary IWFM inputs, or external-release acceptance.
 
-### LU-09 — Evaluate continued need for separate legacy and adapter processing paths
+### LU-09 — Legacy input-reader retirement and adapter consolidation
 
-- **Objective and evidence:** Establish why both paths exist before deciding
-  whether either should change. The [legacy and opt-in commands](../README_landuse_regeneration.md#opt-in-reader-and-static-export)
+- **Owner decision (December 7, 2026):** The project owner approved
+  consolidating input processing around the iwfm-io adapter and retiring the
+  legacy input parser from the maintained application. The viewer is to
+  become a reusable IWFM visualization application, with C2VSimFG as one
+  supported configuration. Requiring technical users to install the verified
+  Python and iwfm-io environment for input processing is acceptable. No formal
+  deprecation period is required, provided historical reproducibility and a
+  clear migration path are preserved. The original evaluation below is
+  retained as background.
+- **Retained capabilities:** Retirement removes legacy input parsing only,
+  not viewer deployment. Preserve SQLite snapshot generation from supported
+  IWFM inputs; user-selected and long historical coverage; local serving,
+  standalone HTML export, and static website export from an existing snapshot
+  using only the Python standard library, without original inputs or iwfm-io;
+  current and historical NAIP modes; existing category, acreage, temporal,
+  geographic, and aggregation semantics; and compatibility of accepted
+  existing snapshots, including legacy-built snapshots without
+  `model_configuration`. Do not remove shared functions merely because they
+  originated in the legacy backend.
+- **Planned scope (L3.4b, not yet implemented):** Remove the legacy-exclusive
+  parser in [landuse_viewer_backend.py](../landuse_viewer_backend.py)
+  (`validate_legacy_area_header`, `parse_area`, `choose`, `datestamp`,
+  `DATE_RE`, and the legacy acreage constant), the legacy branches in `build`,
+  and their entry-point re-exports—about 130–150 production lines. Retain
+  shared geometry, ZoneBudget, DAT/ZIP line reading, date reconciliation,
+  aggregation, snapshot storage, serving, static and standalone export,
+  renderer, and zone-name compatibility code. Keep both existing entry-point
+  names and their `build`, `serve`, and `export-web` commands. Make the
+  adapter the only build reader and the default; keep `--reader` for existing
+  command lines, but make `--reader legacy` and legacy-only build invocations
+  fail before dependency import or output creation, with a message giving the
+  adapter command, `build_viewer.py --config`, and the historical revision.
+  [build_viewer.py](../build_viewer.py) with a project configuration is the
+  recommended primary regeneration workflow. Remove only tests that exercise
+  the retired parser exclusively; adapt dependency-free entry-point tests and
+  retain shared validation and scientific assertions.
+- **Additional migration decisions (owner direction, December 7, 2026):**
+  Retain adapter builds without model configuration temporarily for C2VSimFG
+  compatibility, while recommending configuration-driven regeneration for
+  all new workflows. Keep the existing entry-point names and internal
+  manifest keys for now. Do not silently generalize C2VSimFG-specific
+  defaults to other IWFM models; address explicit ZoneBudget file selection
+  and consequential defaults under LU-03 and LU-12. Select the representative
+  external model and tester during LU-06 preparation. Keep the supported input
+  contract limited to verified formats.
+- **Historical reproducibility:** The frozen LU-01 reference and its recorded
+  software revision `bebc4ac6c96c2d665cb680ff542e9877390d7a3c` remain
+  unchanged. Commit `5181b70cf42110ca129fd9eb235d3f9ba38eb3fa`, which passed
+  hosted CI with iwfm-io 2.18.0 and the LU-08 validation corrections, is the
+  recommended final revision of the fully maintained legacy workflow; the
+  later register-only commit is code-identical. Users can check out that
+  revision into a separate directory and follow its own regeneration guide.
+  Do not create a separate fork or archive copy of the parser. Preserve this
+  historical revision hash; no tag is currently required.
+- **Implementation verification:** Run the maintained tests, Ruff, and
+  `git diff --check`, followed by hosted CI. Add a dependency-free check that
+  serves and exports an existing synthetic snapshot. Because `build` is
+  shared, rebuild one adapter reference candidate in a new external directory
+  and confirm it reproduces the accepted database, with only expected
+  manifest differences. Export accepted existing snapshots in both imagery
+  modes and confirm actionable diagnostics for retired build invocations.
+  Keep LU-09 open pending implementation and independent acceptance.
+- **Original objective and evidence:** Establish why both paths exist before
+  deciding whether either should change. The [legacy and opt-in commands](../README_landuse_regeneration.md#opt-in-reader-and-static-export)
   differ in accepted inputs, units, and configuration; synthetic storage
   parity is checked in [test_iwfm_build.py](../tests/test_iwfm_build.py).
-- **Dependencies and uncertainty:** Use completed LU-01, LU-05, and LU-08 as
-  technical reference points, and confirm actual supported user workflows.
-  Usage of each path and the range of models or snapshots that need it are
-  unknown.
-- **Preliminary acceptance:** Document use cases, compatibility, and
-  safeguards for both paths, then compare retention and consolidation
-  options. Recommend a change only with supporting evidence and an
+- **Original dependencies and uncertainty:** Use completed LU-01, LU-05, and
+  LU-08 as technical reference points, and confirm actual supported user
+  workflows. Usage of each path and the range of models or snapshots that
+  need it are unknown.
+- **Original preliminary acceptance (superseded where it conflicts with the
+  owner decision):** Document use cases, compatibility, and safeguards for
+  both paths, then compare retention and consolidation options. Recommend a
+  change only with supporting evidence and an
   approved migration plan. The L2.3 parity result—3,416,385 element-area
   records, 23,849,621 category values, and 49,111 aggregate values matched
   for the frozen input set—is evidence of parity for that case, not proof
@@ -364,6 +445,10 @@ adopting any of these conventions.
   retained snapshot as independently useful if later HTML export fails. These
   checks do not promise recovery from abrupt termination or a fully atomic
   multi-file transaction.
+- **Restricted-coverage export check (owner direction, December 7, 2026):**
+  When standalone exports can cover less than the full snapshot period (see
+  LU-12), verify that a standalone viewer with restricted historical coverage
+  reproduces the corresponding values from the full SQLite snapshot.
 
 ### LU-12 — Interface, version metadata, charts, accessibility, and export alignment
 
@@ -400,6 +485,17 @@ adopting any of these conventions.
   meanings separate. Check focus, keyboard operation, and readable status
   messages without changing technical meaning. The exact provenance-report
   architecture remains subject to project-owner approval.
+- **Snapshot and export periods (owner direction, December 7, 2026):**
+  Evaluate separating the SQLite snapshot coverage period from the standalone
+  HTML export period. The intended workflow is to build a comprehensive
+  historical database once, then generate smaller standalone viewers for
+  user-selected subsets of its available period, such as 2000 onward.
+  Preserve full snapshot coverage when no narrower export period is
+  specified. This is not part of LU-09 reader retirement.
+- **Configuration defaults (owner direction, December 7, 2026):** In
+  coordination with LU-03, evaluate explicit ZoneBudget file selection and
+  consequential model-specific defaults. Do not apply C2VSimFG-specific
+  defaults silently to other IWFM models.
 
 ### LU-13 — Release, licensing, technical documentation, and maintenance practices
 
@@ -420,3 +516,9 @@ adopting any of these conventions.
   for user-supplied dataset declarations, free-text notes, filenames, and
   metadata; portable hashes and omission of generated absolute paths do not
   by themselves establish that user-supplied content is safe to distribute.
+- **External modeler documentation (owner direction, December 7, 2026):**
+  Provide clear installation, supported-format, regeneration, migration
+  (including from the retired legacy reader; see LU-09), and distribution
+  instructions for external IWFM modelers. Include a generic example
+  configuration or tutorial that does not depend on C2VSimFG-specific
+  application assumptions.
