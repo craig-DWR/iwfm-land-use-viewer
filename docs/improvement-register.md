@@ -51,13 +51,13 @@ adopting any of these conventions.
 | LU-06 | Clean-environment and external-user acceptance | High before release | L5 | Open |
 | LU-07 | Shared development standards and repository instructions | High | L2 | Closed, December 6, 2026 |
 | LU-08 | Targeted technical correctness review | High | Early L3 | Closed, December 7, 2026 |
-| LU-09 | Legacy input-reader retirement and adapter consolidation | Medium–High | L3 | Open |
+| LU-09 | Legacy input-reader retirement and adapter consolidation | Medium–High | L3 | Closed, December 7, 2026 |
 | LU-10 | Targeted Python maintainability improvements | Medium | L3 | Open |
 | LU-11 | JavaScript maintainability and automated browser verification | Medium–High | L2 baseline / L4 implementation | Open |
 | LU-12 | Interface, version metadata, charts, accessibility, and export alignment | Medium–High | L4 / diversion Stage 5 | Open |
 | LU-13 | Release, licensing, technical documentation, and maintenance practices | High before release | L5 | Open |
 
-**Status count:** 6 closed, 7 open.
+**Status count:** 7 closed, 6 open.
 
 ### LU-01 — Controlled historical regression reference
 
@@ -340,7 +340,7 @@ adopting any of these conventions.
   existing snapshots, including legacy-built snapshots without
   `model_configuration`. Do not remove shared functions merely because they
   originated in the legacy backend.
-- **Implementation (L3.4c, pending independent acceptance):** The legacy
+- **Implementation (L3.4c, accepted):** The legacy
   area parser, build branches, and entry-point re-exports were removed from
   [landuse_viewer_backend.py](../landuse_viewer_backend.py) and the two
   compatibility scripts. The adapter is the only build reader and is the
@@ -355,8 +355,7 @@ adopting any of these conventions.
   snapshot-based serving and export are retained. The standalone, static, and
   HTTP snapshot deployment paths are verified under `python -S`, without the
   adapter dependencies. The regeneration guide now documents the migration,
-  supported input limits, and historical checkout procedure. LU-09 remains
-  open until independent implementation acceptance.
+  supported input limits, and historical checkout procedure.
 - **Additional migration decisions (owner direction, December 7, 2026):**
   Retain adapter builds without model configuration temporarily for C2VSimFG
   compatibility, while recommending configuration-driven regeneration for
@@ -406,8 +405,27 @@ adopting any of these conventions.
   hashes. The stale README row is unchanged from the previously recorded
   discrepancy. All four existing L3.4c exports matched their source snapshot
   manifests after export normalization and 48 sampled acreage vectors in
-  total. No operational snapshot or viewer was regenerated. LU-09 remains
-  open pending final independent acceptance and hosted CI.
+  total. No operational snapshot or viewer was regenerated. Independent
+  review accepted the implementation and supplemental evidence, resolving
+  LU09-R01, LU09-R02, and LU09-R03.
+- **Hosted CI and closure (December 7, 2026):** GitHub Actions CI run
+  [#4](https://github.com/craig-DWR/iwfm-land-use-viewer/actions/runs/47910659956)
+  succeeded on implementation commit
+  `b2cd613892149fa28f2e796268885e2354b39e82` (97 tests, no failures, errors,
+  or skips).
+  The planning record is commit
+  `e24f48700c29ddc3d134bb8ed9366bfc3da3d188`. The maintained application now
+  uses iwfm-io 2.18.0 as its only ingestion reader. LU-09 is closed; the
+  accepted historical legacy revisions and migration procedure remain
+  available as documented above.
+- **Continuing requirements:** Closure of reader consolidation does not
+  constitute external-user acceptance or public-release readiness. A
+  representative non-C2VSimFG regeneration remains under LU-06; restricted
+  historical coverage in standalone viewers remains under LU-11; presentation
+  settings remain under LU-03, configuration and provenance work remains under
+  LU-12; and external installation,
+  supported-format, regeneration, migration, and distribution guidance remains
+  under LU-13.
 - **Original objective and evidence:** Establish why both paths exist before
   deciding whether either should change. The historical revision's reader and
   current adapter support different input contracts. Synthetic adapter
@@ -441,6 +459,16 @@ adopting any of these conventions.
 - **Dependencies and uncertainty:** Prioritize specific findings from LU-08
   and use LU-01 and synthetic tests for comparison. The best boundaries
   depend on the work that needs to change, not on module length alone.
+- **Assessment sequence (owner direction, December 7, 2026):** L3.5a is a
+  cross-repository assessment of the committed land-use and diversion viewer
+  sources against the shared Coding and Maintainability Standard, with the
+  Viewer Interface Standard and repository instructions considered where
+  relevant. The diversion viewer is comparison material, not a presumed
+  preferred design. L3.5b will prioritize specific findings and obtain owner
+  selection before changes; L3.5c will implement only the selected targeted
+  improvements; and L3.5d will verify and close out that work. This assessment
+  does not authorize a comprehensive refactor or changes to shared
+  configuration/provenance architecture tracked elsewhere.
 - **Preliminary acceptance:** Make small changes with clear responsibilities,
   traceable units and conventions, and focused tests. Follow Coding and
   Maintainability Standard v1.1 and apply Ruff 0.14.3 formatting with its

@@ -80,8 +80,8 @@ Missing coverage must remain distinct from a covered zero.
 ## Reader Compatibility
 
 The project pins `iwfm-io` 2.18.0, adopted after independent review and
-passing hosted CI; LU-05 is closed. Retirement of the legacy input reader is
-implemented in L3.4c; LU-09 remains open pending independent acceptance. The
+passing hosted CI; LU-05 is closed. Retirement of the legacy input reader was
+accepted in L3.4c and passed hosted CI; LU-09 is closed. The
 snapshot manifest's `input_reader.version` records the installed distribution
 version checked by the adapter. The input contract remains root-zone format
 4.11 with inline, nonrecurring acreage on a verified square-foot model basis,
