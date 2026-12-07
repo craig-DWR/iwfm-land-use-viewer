@@ -83,24 +83,36 @@ baseline reproduction and its own compatibility checks.
 - **Objective and evidence:** Make installation and verification repeatable.
   The L3.1a assessment found that adapter runtime requirements were declared
   separately from development tools, without a complete constrained runtime
-  closure; the [PR workflow](../.github/workflows/python-format.yml) checks
-  formatting only. L3.1a is complete.
+  closure; the original PR workflow checked formatting only. L3.1a is complete.
 - **L3.1b result (independently reviewed):** Added direct runtime requirements
   and a tested runtime constraints file. Retained `requirements-adapter.txt`
   as a compatibility wrapper. A new Windows x64 / CPython 3.13.13 environment
   resolved all 14 runtime pins using binary distributions; `pip check`, the
-  85 existing tests, and the current Ruff formatting check passed. One adapter project
-  build reproduced the accepted SQLite size and SHA-256 exactly; its manifest
+  85 existing tests, and the current Ruff formatting check passed. One
+  adapter project build reproduced the accepted SQLite size and SHA-256 exactly; its manifest
   matched the accepted manifest, including all 14 source hashes from the
   frozen input manifest. The external candidate configuration, outputs, and
   build log are retained outside the checkout. This reproduces the controlled
   technical baseline; it does not establish scientific correctness or
   compatibility on other Python versions or operating systems.
+- **L3.1c result (independently reviewed and accepted):** Committed the
+  behavior-preserving Ruff alignment at 100 columns with double quotes, spaces,
+  LF line endings, and Ruff 0.14.3. AST, comments, encodings, and tests were
+  verified; the formatter changes are committed separately from dependency
+  setup.
+- **L3.1d implementation status:** The new CI workflow covers pull requests,
+  pushes to `main`, and manual dispatch on Windows 2025 / CPython 3.13.13 x64.
+  It uses full-SHA-pinned actions, contents-read permission, disabled checkout
+  credentials, binary-only constrained installation, exact package checks,
+  `pip check`, formatting, and the synthetic Python suite. Local checks do not
+  establish successful GitHub-hosted execution. JavaScript and browser tests
+  do not yet exist for this viewer and remain deferred to LU-11; they are not
+  claimed or run here.
 - **Dependencies and remaining work:** Coordinate with diversion Stage 4E and
   LU-05. Keep iwfm-io at 2.15.2 until the separate LU-05 compatibility review.
-  L3.1c formatting alignment and L3.1d GitHub-hosted CI verification remain.
   Do not assume a new package version or browser test framework is needed.
-- **Acceptance and status:** LU-02 remains open pending L3.1c and L3.1d.
+- **Acceptance and status:** LU-02 remains open pending successful
+  GitHub-hosted verification of L3.1d and independent acceptance.
   Continue using `requirements.txt` for direct runtime dependencies,
   `constraints.txt` for tested pinned runtime and transitive dependencies,
   and `requirements-dev.txt` for development tools. Use standard Python and

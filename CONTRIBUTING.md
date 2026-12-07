@@ -102,11 +102,12 @@ verify the development setup:
 $Python = Join-Path $Environment 'Scripts/python.exe'
 & $Python -VV
 & $Python -m pip --version
-& $Python -m pip install -r .\requirements.txt -r .\requirements-dev.txt -c .\constraints.txt
+& $Python -m pip install --only-binary=:all: -r .\requirements.txt -r .\requirements-dev.txt -c .\constraints.txt
 & $Python -m pip check
 & $Python -m pip freeze --all
+& $Python .\.github\scripts\check_ci_environment.py
 & $Python -B -m unittest discover -s tests -v
-& $Python -m ruff format --check .
+& $Python -m ruff format --check --no-cache .
 ```
 
 The repository tests generate small temporary fixtures and require no local
@@ -142,6 +143,28 @@ directory. Compare it with the accepted snapshot and retain all accepted
 artifacts unchanged. Do not replace the constraints with a freeze from a
 mixed environment.
 
+## Continuous Integration
+
+[The CI workflow](.github/workflows/ci.yml) runs for pull requests, pushes to
+`main`, and manual dispatch. It uses the Windows 2025 runner with Windows x64
+and CPython 3.13.13, the only environment verified for the adapter
+dependencies. It installs binary distributions from the approved requirement
+files and constraints, reports Python, platform, pip, package, and Ruff
+versions, checks exact dependency pins and `pip check`, then checks formatting
+and runs the automated test suite. GitHub Actions are pinned to full commit
+SHAs, checkout credentials are disabled, and workflow permissions are limited
+to repository contents read access.
+
+The local commands above cover the same installation, environment checks,
+format check, and tests. The maintained Python tests use small synthetic
+fixtures only; they must not access operational model inputs, frozen reference
+databases, local archives, or generated C2VSimFG viewers. CI does not build
+viewers, run operational regression builds, or claim scientific correctness.
+It does not run JavaScript or browser tests: those are deferred to LU-11, when
+maintained tests exist. When browser-based tests are introduced, report
+browser availability and skipped tests explicitly; do not install a browser
+testing framework solely for CI.
+
 ## Review A Change
 
 Run the tests before proposing an application change. Compare original and new
@@ -172,15 +195,15 @@ Format Python source and tests, or check without editing files:
 
 [pyproject.toml](pyproject.toml) limits discovery to Python files and sets the
 syntax target Ruff assumes. [requirements-dev.txt](requirements-dev.txt) pins
-the same Ruff version used by the pull-request formatting workflow. HTML,
+the Ruff version used by CI. HTML,
 JavaScript, JSON, and generated outputs are not formatting targets. Embedded
 HTML/JavaScript strings must remain identical; do not enable docstring-code
 formatting or apply lint autofixes as part of a formatting change.
 
-If the PR check fails, run the format command above, review the resulting diff,
-run the check again, and run the repository tests. Include only intended Python
-formatting changes. No VS Code extension or format-on-save setting is required.
-Ruff is a formatter here; this workflow introduces no lint gate.
+If the format check fails, run the format command above, review the resulting
+diff, run the check again, and run the repository tests. Include only intended
+Python formatting changes. No VS Code extension or format-on-save setting is
+required. Ruff is a formatter here; CI introduces no lint gate.
 
 Inspect `git status --short` and `git diff --check` before any authorized
 staging. Stage only intended files by name and inspect the staged list.
