@@ -15,7 +15,7 @@ class ProjectTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
-        self.directory = Path(self.temporary.name)
+        self.directory = Path(self.temporary.name).resolve()
         for name in ["root.dat", "pp.in", "simulation.in", "presentation.json"]:
             (self.directory / name).write_text("{}", encoding="utf-8")
         self.path = self.directory / "project.json"
