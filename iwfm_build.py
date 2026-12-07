@@ -1,9 +1,25 @@
-"""iwfm-io adapter ingestion for the land-use viewer snapshot builder."""
+"""iwfm-io adapter ingestion for the land-use viewer snapshot builder.
+
+The adapter reads IWFM land-use inputs; this module stores its normalized
+acreages in the snapshot database layout served by landuse_viewer_backend.
+"""
+
+from __future__ import annotations
 
 import json
 import struct
 from datetime import datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    import argparse
+    import sqlite3
+
+    from iwfm_input_adapter import LandUseSource
+
+# Rows accumulated before each executemany insert; affects memory use, not results.
+AREA_INSERT_BATCH_SIZE = 10000
 
 
 def add_build_options(parser):
@@ -59,45 +75,66 @@ def validate_build_options(args):
         )
 
 
-def store_source(connection, source, expected_aliases, min_date, *, category_ids=False):
-    """Bridge normalized acres to float32 vectors and the existing interval-end keys."""
+def store_source(
+    connection: sqlite3.Connection,
+    source: LandUseSource,
+    expected_aliases: list[str],
+    min_date: str,
+    *,
+    category_ids: bool = False,
+) -> list[str]:
+    """Insert one land-use source's element acreages into the snapshot ``areas`` table.
+
+    ``source.acres`` holds adapter-normalized acres indexed by normalized
+    midnight interval endpoint and element ID. Each IWFM interval-ending
+    timestamp such as ``09/30/2019_24:00`` arrives as the following midnight,
+    stored here as the ISO date ``2019-10-01`` in the historical ``effective``
+    column. Each row stores one little-endian float32 acreage vector ordered
+    by ``expected_aliases``: C2VSimFG legacy aliases by default, or adapter
+    category IDs when ``category_ids`` is true.
+
+    Endpoints before ``min_date`` (an ISO date) are not stored. Returns every
+    endpoint date of the source, including those not stored. Raises
+    InputValidationError if the categories do not match ``expected_aliases``
+    or an endpoint is not at midnight. Does not commit.
+    """
     from iwfm_input_adapter import InputValidationError
 
-    columns = {
+    category_id_by_key = {
         (category.id if category_ids else category.legacy_alias): category.id
         for category in source.categories
     }
     if (
-        None in columns
-        or len(columns) != len(source.categories)
-        or set(columns) != set(expected_aliases)
+        None in category_id_by_key
+        or len(category_id_by_key) != len(source.categories)
+        or set(category_id_by_key) != set(expected_aliases)
     ):
         raise InputValidationError(
             f"{source.component_path}: categories do not match C2VSimFG aliases; "
-            f"expected {expected_aliases}, found {list(columns)}"
+            f"expected {expected_aliases}, found {list(category_id_by_key)}"
         )
-    dates = [endpoint.date().isoformat() for endpoint in source.interval_ends]
-    if any(endpoint.time() != datetime.min.time() for endpoint in source.interval_ends):
+    endpoint_dates = [interval_end.date().isoformat() for interval_end in source.interval_ends]
+    if any(interval_end.time() != datetime.min.time() for interval_end in source.interval_ends):
         raise InputValidationError(
             f"{source.area_path}: viewer requires midnight interval endpoints"
         )
-    selected = source.acres[[columns[alias] for alias in expected_aliases]]
+    selected_acres = source.acres[[category_id_by_key[alias] for alias in expected_aliases]]
     records = []
     inserted = 0
-    for row in selected.itertuples(name=None):
-        (endpoint, element), *values = row
-        effective = endpoint.date().isoformat()
+    for row in selected_acres.itertuples(name=None):
+        (interval_end, element_id), *acreage_vector = row
+        effective = interval_end.date().isoformat()
         if effective < min_date:
             continue
         records.append(
             (
                 source.source,
                 effective,
-                int(element),
-                struct.pack("<" + "f" * len(values), *values),
+                int(element_id),
+                struct.pack("<" + "f" * len(acreage_vector), *acreage_vector),
             )
         )
-        if len(records) >= 10000:
+        if len(records) >= AREA_INSERT_BATCH_SIZE:
             connection.executemany("INSERT INTO areas VALUES (?,?,?,?)", records)
             inserted += len(records)
             records.clear()
@@ -105,14 +142,28 @@ def store_source(connection, source, expected_aliases, min_date, *, category_ids
         connection.executemany("INSERT INTO areas VALUES (?,?,?,?)", records)
         inserted += len(records)
     print(
-        f"{source.source}: {len(dates)} update dates, {inserted:,} adapter records retained",
+        f"{source.source}: {len(endpoint_dates)} update dates, {inserted:,} adapter records retained",
         flush=True,
     )
-    return dates
+    return endpoint_dates
 
 
 class AdapterBuild:
-    def __init__(self, args):
+    """Snapshot-build state for one model read through the iwfm-io adapter.
+
+    Holds the adapter, the input file paths recorded in the manifest, reader
+    metadata, and, when a presentation configuration is supplied, the adapter
+    category IDs and categories read for each source.
+    """
+
+    def __init__(self, args: argparse.Namespace) -> None:
+        """Read the preprocessor element IDs and prepare the land-use adapter.
+
+        The coverage start is ``--coverage-start`` when given, otherwise the
+        simulation begin date (BDT) from ``--simulation-main``. Raises
+        ValueError for invalid options or missing adapter dependencies, and
+        InputValidationError for inconsistent inputs.
+        """
         validate_build_options(args)
         try:
             from iwfm_io import parse_iwfm_date, strict_mode
@@ -130,42 +181,46 @@ class AdapterBuild:
                 "install them in the selected environment"
             ) from error
 
-        root = Path(args.rootzone_main).resolve()
-        pp_path = Path(args.preprocessor_main).resolve()
+        rootzone_path = Path(args.rootzone_main).resolve()
+        preprocessor_path = Path(args.preprocessor_main).resolve()
         if args.coverage_start:
-            start = (
+            coverage_start = (
                 parse_iwfm_date(args.coverage_start)
                 if "_" in args.coverage_start
                 else datetime.fromisoformat(args.coverage_start)
             )
-            evidence = "explicit --coverage-start"
+            coverage_start_evidence = "explicit --coverage-start"
         elif args.simulation_main:
             # BDT is authoritative; the first area endpoint only closes a block.
             with strict_mode(True):
                 simulation = read_simulation_main(args.simulation_main)
-            start = parse_iwfm_date(simulation.sim_begin)
+            coverage_start = parse_iwfm_date(simulation.sim_begin)
             simulation_root = Path(simulation.file_paths.get("rootzone_main") or "").resolve()
-            if simulation_root != root:
+            if simulation_root != rootzone_path:
                 raise InputValidationError(
                     "Simulation main must reference the supplied --rootzone-main"
                 )
-            evidence = f"{Path(args.simulation_main).name}: BDT={simulation.sim_begin}"
-        if start > datetime(args.start_year, 1, 1):
+            coverage_start_evidence = (
+                f"{Path(args.simulation_main).name}: BDT={simulation.sim_begin}"
+            )
+        if coverage_start > datetime(args.start_year, 1, 1):
             raise InputValidationError(
                 "Coverage start is after the viewer chart start; choose a later --start-year"
             )
         with strict_mode(True):
-            pp = preprocessor.read_preprocessor_main(pp_path, follow_references=False)
-            element_path = Path(pp.file_paths["element"])
+            preprocessor_input = preprocessor.read_preprocessor_main(
+                preprocessor_path, follow_references=False
+            )
+            element_path = Path(preprocessor_input.file_paths["element"])
             elements = preprocessor.read_elements(element_path)
         self.adapter = IWFMInputAdapter(
-            root,
+            rootzone_path,
             working_directory=Path(args.simulation_main).resolve().parent
             if args.simulation_main
-            else root.parent.parent,
+            else rootzone_path.parent.parent,
             element_ids=set(map(int, elements.data["element_id"])),
-            unit_basis=UnitBasis.from_preprocessor(pp_path),
-            coverage_start=start,
+            unit_basis=UnitBasis.from_preprocessor(preprocessor_path),
+            coverage_start=coverage_start,
             legacy_aliases=C2VSIMFG_ALIASES,
         )
         self.config = None
@@ -181,25 +236,43 @@ class AdapterBuild:
         }:
             raise InputValidationError("C2VSimFG viewer requires all four land-use components")
         self.paths = {
-            "nodes": Path(pp.file_paths["node"]),
+            "nodes": Path(preprocessor_input.file_paths["node"]),
             "elements": element_path,
-            "rootzone_main": root,
-            "preprocessor_main": pp_path,
+            "rootzone_main": rootzone_path,
+            "preprocessor_main": preprocessor_path,
         }
         if args.simulation_main:
             self.paths["simulation_main"] = Path(args.simulation_main)
         self.metadata = {
             "name": "iwfm-io",
             "version": self.adapter.reader_version,
-            "coverage_start": start.isoformat(),
-            "coverage_start_evidence": evidence,
+            "coverage_start": coverage_start.isoformat(),
+            "coverage_start_evidence": coverage_start_evidence,
             "unit_basis": self.adapter.unit_basis.model_area_unit,
             "sources": {},
         }
 
-    def parse_area(self, connection, name, min_date, valid_ids, aliases):
+    def parse_area(
+        self,
+        connection: sqlite3.Connection,
+        name: str,
+        min_date: str,
+        valid_ids: set[int],
+        aliases: list[str],
+    ) -> list[str]:
+        """Read one land-use source and store its element acreages; see store_source.
+
+        ``valid_ids`` are the element IDs of the viewer geometry read from the
+        preprocessor element file and must equal the adapter's element IDs.
+        Records the source file paths and input units for the manifest. With a
+        presentation configuration, stores vectors in adapter category-ID order
+        instead of ``aliases``. Returns all endpoint dates of the source.
+        """
         if valid_ids != self.adapter.element_ids:
-            raise ValueError("Adapter and legacy geometry element IDs disagree")
+            raise ValueError(
+                "Adapter element IDs disagree with the viewer geometry element IDs "
+                "read from the preprocessor element file"
+            )
         source = self.adapter.read_source(name)
         self.paths[name] = source.area_path
         self.paths[name + "_main"] = source.component_path
@@ -216,7 +289,14 @@ class AdapterBuild:
             connection, source, aliases, min_date, category_ids=self.config is not None
         )
 
-    def presentation(self, *, zone_ids=None, zone_labels=None, zone_definition=None):
+    def presentation(
+        self,
+        *,
+        zone_ids: set[int] | None = None,
+        zone_labels: dict[int, str | None] | None = None,
+        zone_definition: Path | None = None,
+    ) -> dict:
+        """Resolve the presentation configuration for the categories read so far."""
         from model_configuration import resolve_configuration
 
         return resolve_configuration(

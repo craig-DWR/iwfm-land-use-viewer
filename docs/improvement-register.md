@@ -469,6 +469,54 @@ adopting any of these conventions.
   improvements; and L3.5d will verify and close out that work. This assessment
   does not authorize a comprehensive refactor or changes to shared
   configuration/provenance architecture tracked elsewhere.
+- **Approved implementation sequence (owner acceptance of the L3.5b plan,
+  December 7, 2026):** L3.5c.1 covers M01 (documentation and type annotations
+  for consequential technical interfaces), M02 (descriptive names and named
+  technical constants), and M07 (development instructions and outdated
+  wording). L3.5c.2 covers M06 (test organization, moved from the proposed
+  L3.5c.3 so fixture decoupling precedes builder changes), M05 (SQLite and
+  file resource management), and M03 (targeted snapshot-builder
+  simplification). L3.5c.3 covers M04 (local API separation from the HTTP
+  handler). L3.5d is final verification and LU-10 closeout. Each package
+  requires separate authorization.
+- **Deferred findings:** M08 saved-project configuration restructuring
+  (LU-03); M09 portable provenance architecture (LU-12); M10 comprehensive
+  output collision and publication safeguards (LU-03/LU-12, with LU-04
+  safeguards retained); M11 independent snapshot and standalone export
+  periods (LU-12); M12 embedded JavaScript readability and application
+  structure (LU-11); and M13 generic model configuration and remaining
+  C2VSimFG defaults (LU-03/LU-12).
+- **L3.5c.1 implementation (December 7, 2026; pending independent review):**
+  [AGENTS.md](../AGENTS.md) now requires a coding-standard and readability
+  self-assessment in implementation reports. Outdated opt-in adapter and
+  legacy-geometry wording was corrected. Consequential functions in
+  `landuse_viewer_backend.py`, `iwfm_build.py`, and
+  `export_landuse_standalone.py` gained docstrings and annotations describing
+  units, interval-ending and normalized endpoints, July 1 map query dates,
+  independent source coverage, storage precision, and side effects. Ambiguous
+  local names were replaced. Named constants were introduced for the
+  square-metre-per-acre factor, the unassigned zone ID, key, and label,
+  the Web Mercator latitude limit, the element-selection limit, the history
+  shard size, and the area insert batch size. Values that the embedded
+  JavaScript repeats are marked for LU-11 consistency. The `viewer_renderer`
+  import moved to the module import section and a redundant condition was
+  removed. No numerical calculation, SQL statement, packing format, output
+  schema, or embedded JavaScript changed.
+- **L3.5c.1 verification:** Synthetic snapshots built before and after the
+  changes from identical fixtures (configuration-driven builds in both
+  imagery modes, default and explicit-reader CLI builds, pre-2000 and
+  independent source intervals, zone assignments including the unassigned
+  zone, and nonzero and covered-zero acreage) produced byte-identical
+  `landuse.sqlite`, `manifest.json`, `index.html`, and standalone viewers.
+  Static exports matched by decompressed content. The acre factor retains
+  its exact floating-point value and the conversion remains a division.
+  All 97 maintained tests, including the `python -S` deployment tests,
+  Ruff formatting verification, and `git diff --check` passed. No
+  operational snapshot was rebuilt.
+- **Remaining work:** L3.5c.2 (M06, M05, M03), then L3.5c.3 (M04), then
+  L3.5d. A01 is a proposed minor portability and privacy improvement for
+  L3.5c.3, pending owner agreement: the static export `README.txt`
+  currently records the absolute local path of the static output directory.
 - **Preliminary acceptance:** Make small changes with clear responsibilities,
   traceable units and conventions, and focused tests. Follow Coding and
   Maintainability Standard v1.1 and apply Ruff 0.14.3 formatting with its

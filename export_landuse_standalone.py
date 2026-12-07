@@ -4,7 +4,14 @@ python export_landuse_standalone.py --data landuse_explorer --viewer c2vsim_land
 Requires Python standard library. Open output in a current Edge/Chrome/Firefox browser.
 """
 
-import argparse, array, base64, gzip, importlib.util, json, sqlite3, sys
+import argparse
+import array
+import base64
+import gzip
+import importlib.util
+import json
+import sqlite3
+import sys
 from pathlib import Path
 
 API = r"""
@@ -84,12 +91,26 @@ async function api(path){
 """
 
 
-def encode(b):
-    return base64.b64encode(gzip.compress(b, compresslevel=9, mtime=0)).decode("ascii")
+def encode(data: bytes) -> str:
+    """Gzip (level 9, fixed zero timestamp) and base64-encode bytes for an HTML script block."""
+    return base64.b64encode(gzip.compress(data, compresslevel=9, mtime=0)).decode("ascii")
 
 
-def export(data, viewer, html):
-    """Embed retained input histories rather than replacing them with July 1 samples."""
+def export(data: Path, viewer: Path, html: Path) -> None:
+    """Write one self-contained HTML viewer from an existing snapshot.
+
+    ``data`` is the snapshot directory, ``viewer`` the entry-point script whose
+    imagery template (``HTML``) and ``reconcile_dates`` are used, and ``html``
+    the output file. Every stored interval of every source is embedded, not
+    only the July 1 map query dates, so charts keep each source's independent
+    endpoints. For each source, every distinct float32 acreage vector is stored
+    once in a dictionary block (``<source>-values``), and a little-endian
+    uint32 index block (``<source>-indices``) gives each endpoint and element
+    its dictionary position (endpoint-major, elements in ID order). Blocks are
+    gzip-compressed and base64-encoded. Raises ValueError if the manifest and
+    database dates disagree, a stored vector has an unexpected size, records
+    are missing, or the viewer template is unsupported.
+    """
     spec = importlib.util.spec_from_file_location("viewer_template", viewer)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -99,10 +120,11 @@ def export(data, viewer, html):
         "SELECT id,region,subbasin,acres,xy FROM elements ORDER BY id"
     ).fetchall()
     geometry = [
-        dict(id=i, region=r, subbasin=b, acres=a, xy=json.loads(xy)) for i, r, b, a, xy in elements
+        dict(id=element_id, region=region, subbasin=zone, acres=acres, xy=json.loads(xy))
+        for element_id, region, zone, acres, xy in elements
     ]
-    ids = {e[0]: i for i, e in enumerate(elements)}
-    N = len(elements)
+    element_positions = {element[0]: i for i, element in enumerate(elements)}
+    element_count = len(elements)
     blocks = []
     blocks.append(
         '<script id="data-manifest" type="application/json">'
@@ -110,8 +132,8 @@ def export(data, viewer, html):
         + "</script>"
     )
 
-    def add(key, b):
-        payload = encode(b)
+    def add(key, block):
+        payload = encode(block)
         blocks.append(f'<script id="data-{key}" type="application/octet-stream">{payload}</script>')
         return len(payload)
 
@@ -119,20 +141,20 @@ def export(data, viewer, html):
     # Each source keeps its own endpoints; dictionary reuse changes storage, not coverage.
     for source, codes in manifest["codes"].items():
         dates = [
-            r[0]
-            for r in conn.execute(
+            row[0]
+            for row in conn.execute(
                 "SELECT DISTINCT effective FROM areas WHERE source=? ORDER BY effective",
                 (source,),
             )
         ]
         if dates != manifest["dates"][source]:
             raise ValueError("Manifest/database dates disagree: " + source)
-        date_indices = {d: t for t, d in enumerate(dates)}
-        indices = array.array("I", [0]) * (N * len(dates))
+        date_indices = {endpoint: t for t, endpoint in enumerate(dates)}
+        indices = array.array("I", [0]) * (element_count * len(dates))
         dictionary = {}
         values = bytearray()
         seen = 0
-        for date, eid, blob in conn.execute(
+        for endpoint, element_id, blob in conn.execute(
             "SELECT effective,element,vals FROM areas WHERE source=? ORDER BY effective,element",
             (source,),
         ):
@@ -143,7 +165,7 @@ def export(data, viewer, html):
                 index = len(dictionary)
                 dictionary[blob] = index
                 values.extend(blob)
-            indices[date_indices[date] * N + ids[eid]] = index
+            indices[date_indices[endpoint] * element_count + element_positions[element_id]] = index
             seen += 1
         if seen != len(indices):
             raise ValueError("Missing source records")
@@ -173,9 +195,9 @@ def export(data, viewer, html):
 
 
 if __name__ == "__main__":
-    p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--data", type=Path, required=True)
-    p.add_argument("--viewer", type=Path, required=True)
-    p.add_argument("--html", type=Path, required=True)
-    a = p.parse_args()
-    export(a.data, a.viewer, a.html)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--data", type=Path, required=True)
+    parser.add_argument("--viewer", type=Path, required=True)
+    parser.add_argument("--html", type=Path, required=True)
+    arguments = parser.parse_args()
+    export(arguments.data, arguments.viewer, arguments.html)

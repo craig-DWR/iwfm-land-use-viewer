@@ -24,6 +24,23 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from model_configuration import (
+    UNASSIGNED_ZONE_ID,
+    UNASSIGNED_ZONE_KEY,
+    UNASSIGNED_ZONE_LABEL,
+    apply_legacy_zone_names,
+)
+from viewer_renderer import render_viewer
+
+# International acre; element areas in square metres are divided by this value.
+SQUARE_METRES_PER_ACRE = 4046.8564224
+# Latitude limit of the Web Mercator (EPSG:3857) map projection.
+WEB_MERCATOR_MAX_LATITUDE_DEGREES = 85.05112878
+# The browser data APIs (STATIC_API below and the standalone exporter's API)
+# repeat these two values; keep them consistent until LU-11.
+MAX_SELECTED_ELEMENTS = 500
+ELEMENT_HISTORY_SHARD_SIZE = 128
+
 SOURCES = {
     "nonponded": (
         "NonPondedCrop_Area",
@@ -86,21 +103,36 @@ LABELS = {
 }
 
 
-def period_end_for_day(dates, day):
-    """Find the block covering a calendar day; stored dates are end boundaries.
+def period_end_for_day(dates: list[str], day: str) -> str | None:
+    """Return the stored endpoint of the input interval that contains ``day``.
 
-    A September 30 24:00 stamp is stored as October 1 midnight. September
-    30 belongs to that block; October 1 belongs to the following block.
-    The legacy SQLite column name `effective` is retained for compatibility.
+    ``dates`` are one source's normalized midnight endpoints in ascending order
+    and ``day`` is an ISO date. IWFM labels each interval by its ending
+    timestamp; ``09/30/2019_24:00`` ends September 30 and is stored as
+    ``2019-10-01``. September 30 therefore belongs to that interval and
+    October 1 to the following one. Returns None after the final endpoint; the
+    coverage start is not checked here. The viewer queries the July 1 map date
+    of each display year. The historical SQLite column name ``effective`` is
+    retained for compatibility.
     """
-    return next((d for d in dates if d > day), None)
+    return next((endpoint for endpoint in dates if endpoint > day), None)
 
 
-def reconcile_dates(manifest):
-    """Apply interval-ending semantics to both new and existing snapshots."""
+def reconcile_dates(manifest: dict) -> dict:
+    """Set the common map display coverage of a new or previously built snapshot.
+
+    ``manifest["dates"]`` holds each source's normalized midnight endpoints, its
+    independent source coverage, which is not changed. The common map display
+    coverage ends at the earliest final endpoint of any source
+    (``coverage_end``). ``last_year`` becomes the last display year whose July 1
+    map query date is covered by every source; no values are extended past a
+    source's final interval. Also sets ``date_convention`` and ``date_note`` and
+    applies C2VSimFG legacy zone names to older snapshots. Modifies and returns
+    ``manifest``; raises ValueError if July 1 of ``start_year`` is not covered.
+    """
     # July 1 queries sources independently; maps stop at common coverage, not the longest chart.
-    ends = [max(ds) for ds in manifest["dates"].values()]
-    common_end = min(ends)
+    final_endpoints = [max(source_dates) for source_dates in manifest["dates"].values()]
+    common_end = min(final_endpoints)
     last_day = date.fromisoformat(common_end) - timedelta(days=1)
     manifest["last_year"] = last_day.year - (last_day < date(last_day.year, 7, 1))
     if manifest["last_year"] < manifest["start_year"]:
@@ -112,20 +144,26 @@ def reconcile_dates(manifest):
         "values apply after the preceding timestamp through this timestamp. "
         "24:00 closes the stated day. No values are extended past the final block."
     )
-    from model_configuration import apply_legacy_zone_names
-
     apply_legacy_zone_names(manifest)
     return manifest
 
 
-def input_periods(manifest, active):
+def input_periods(manifest: dict, active: dict[str, str]) -> dict[str, dict]:
+    """Describe the input interval each source supplies for a map query date.
+
+    ``active`` maps each source to its selected normalized endpoint. For each
+    source, returns that endpoint (``effective``), the preceding stored
+    endpoint that opens the interval (``start``, or None for the first stored
+    endpoint), and the IWFM interval-ending timestamp as ``YYYY-MM-DD 24:00``
+    (``raw``).
+    """
     periods = {}
     for source, end in active.items():
         dates = manifest["dates"][source]
-        i = dates.index(end)
+        position = dates.index(end)
         periods[source] = {
             "effective": end,
-            "start": dates[i - 1] if i else None,
+            "start": dates[position - 1] if position else None,
             "raw": (date.fromisoformat(end) - timedelta(days=1)).isoformat() + " 24:00",
         }
     return periods
@@ -156,57 +194,81 @@ def noncomments(stream):
     return (row for _, row in numbered_input_rows(stream))
 
 
-def geometry(nodes_path, elements_path):
+def geometry(
+    nodes_path: Path, elements_path: Path
+) -> list[tuple[int, int, float, list[tuple[float, float]]]]:
+    """Read model element polygons from the preprocessor node and element files.
+
+    Returns ``(element_id, subregion_id, area_m2, vertices)`` for each element
+    in file order. Vertices are node coordinates in the model's native units,
+    which the viewer assumes are UTM metres. As in the existing viewer, the
+    node-file FACT conversion factor is skipped, not applied. ``area_m2`` is
+    the absolute shoelace area of the element's nonzero nodes in input order.
+    Raises ValueError for nonfinite coordinates, elements with fewer than three
+    nodes, nonpositive areas, or inconsistent element counts or IDs.
+    """
     # Native metre coordinates place the mesh; node FACT is for model units, not the basemap.
     with lines(nodes_path) as stream:
         rows = iter(noncomments(stream))
-        n = int(next(rows).split("/")[0])
+        node_count = int(next(rows).split("/")[0])
         next(rows)  # ND and FACT; coordinates remain in native units.
         nodes = {}
-        for _ in range(n):
-            v = next(rows).split()
-            node_id = int(v[0])
-            x, y = float(v[1]), float(v[2])
+        for _ in range(node_count):
+            fields = next(rows).split()
+            node_id = int(fields[0])
+            x, y = float(fields[1]), float(fields[2])
             if not math.isfinite(x) or not math.isfinite(y):
                 raise ValueError(f"{nodes_path.name}: node {node_id} has nonfinite coordinates")
             nodes[node_id] = (x, y)
     with lines(elements_path) as stream:
         rows = iter(noncomments(stream))
-        ne = int(next(rows).split("/")[0])
+        element_count = int(next(rows).split("/")[0])
         next(rows)  # NE, NREGN
         # Subregion names carry /RNAME; element records have 6 integer fields.
         elements = []
         for row in rows:
-            v = row.split()
-            if len(v) != 6 or not all(x.lstrip("-").isdigit() for x in v):
+            fields = row.split()
+            if len(fields) != 6 or not all(value.lstrip("-").isdigit() for value in fields):
                 continue
-            eid, *rest = map(int, v)
-            ids, region = rest[:4], rest[4]
-            xy = [nodes[i] for i in ids if i]
-            if len(xy) < 3:
-                raise ValueError(f"Element {eid} has fewer than 3 nodes")
-            area = (
+            element_id, *rest = map(int, fields)
+            node_ids, subregion_id = rest[:4], rest[4]
+            vertices = [nodes[node_id] for node_id in node_ids if node_id]
+            if len(vertices) < 3:
+                raise ValueError(f"Element {element_id} has fewer than 3 nodes")
+            area_m2 = (
                 abs(
                     sum(
-                        xy[i][0] * xy[(i + 1) % len(xy)][1] - xy[(i + 1) % len(xy)][0] * xy[i][1]
-                        for i in range(len(xy))
+                        vertices[i][0] * vertices[(i + 1) % len(vertices)][1]
+                        - vertices[(i + 1) % len(vertices)][0] * vertices[i][1]
+                        for i in range(len(vertices))
                     )
                 )
                 / 2
             )
-            if not math.isfinite(area) or area <= 0:
+            if not math.isfinite(area_m2) or area_m2 <= 0:
                 raise ValueError(
-                    f"{elements_path.name}: element {eid} must have finite, positive area; "
-                    f"computed {area} square metres"
+                    f"{elements_path.name}: element {element_id} must have finite, positive area; "
+                    f"computed {area_m2} square metres"
                 )
-            elements.append((eid, region, area, xy))
-    if len(elements) != ne or len({e[0] for e in elements}) != ne:
+            elements.append((element_id, subregion_id, area_m2, vertices))
+    if len(elements) != element_count or len({element[0] for element in elements}) != element_count:
         raise ValueError("Element count or IDs inconsistent")
     return elements
 
 
-def subbasins(path, valid_ids):
-    """Read a horizontal ZoneBudget definition for the existing subbasin API."""
+def subbasins(
+    path: str | Path, valid_ids: set[int]
+) -> tuple[dict[int, str | None], dict[int, int]]:
+    """Read a horizontal ZoneBudget zone definition (ZEXTENT=1).
+
+    Returns ``(zone_names, zone_by_element)``. ``zone_names`` maps each
+    declared or assigned zone ID to its label in the file (None if unlabeled)
+    and always includes the reserved unassigned zone -99. ``zone_by_element``
+    maps every ID in ``valid_ids`` to its zone, using -99 for elements without
+    an assignment. Raises ValueError for layer-based or malformed definitions,
+    unknown or repeatedly assigned elements, undeclared zones, or a declared
+    zone -99. The name reflects the existing subbasin API and snapshot schema.
+    """
     path = Path(path)
     declarations = {}
     assignments = {}
@@ -246,7 +308,7 @@ def subbasins(path, valid_ids):
                 and (len(fields) == 1 or not second_is_integer)
             ):
                 zone_id = int(fields[0])
-                if zone_id == -99:
+                if zone_id == UNASSIGNED_ZONE_ID:
                     raise ValueError(
                         f"{path.name}: row {row_number}: zone ID -99 is reserved for unassigned elements"
                     )
@@ -275,33 +337,44 @@ def subbasins(path, valid_ids):
                     f"{path.name}: row {row_number}: element {element_id} is assigned more than once "
                     f"(first assignment at row {assignment_rows[element_id]})"
                 )
-            if zone_id != -99 and declared_zones and zone_id not in declared_zones:
+            if zone_id != UNASSIGNED_ZONE_ID and declared_zones and zone_id not in declared_zones:
                 raise ValueError(
                     f"{path.name}: row {row_number}: zone {zone_id} is not declared in the ZID table"
                 )
-            if zone_id != -99:
+            if zone_id != UNASSIGNED_ZONE_ID:
                 declarations.setdefault(zone_id, None)
             assignments[element_id] = zone_id
             assignment_rows[element_id] = row_number
 
     if not extent_seen:
         raise ValueError(f"{path.name}: missing ZEXTENT row")
-    zone_ids = set(declarations) | {zone for zone in assignments.values() if zone != -99}
+    zone_ids = set(declarations) | {
+        zone for zone in assignments.values() if zone != UNASSIGNED_ZONE_ID
+    }
     if not assignments or not zone_ids:
         raise ValueError(f"{path.name}: no numbered zones or element assignments")
     names = {zone_id: declarations.get(zone_id) for zone_id in zone_ids}
-    names[-99] = "Unassigned (ZoneBudget -99)"
-    return names, {element_id: assignments.get(element_id, -99) for element_id in valid_ids}
+    names[UNASSIGNED_ZONE_ID] = UNASSIGNED_ZONE_LABEL
+    return names, {
+        element_id: assignments.get(element_id, UNASSIGNED_ZONE_ID) for element_id in valid_ids
+    }
 
 
-def zone_display_name(manifest, zone_id):
+def zone_display_name(manifest: dict, zone_id: int | str) -> str:
+    """Return the display name of a ZoneBudget zone for API responses.
+
+    Uses, in order: configured zone names (``model_configuration.zones``, or
+    ``zone_display`` from reconcile_dates for older C2VSimFG snapshots), the
+    label in the zone definition file, and finally ``"<singular> <zone_id>"``.
+    The reserved unassigned zone falls back to its fixed label.
+    """
     key = str(zone_id)
     file_label = (manifest.get("subbasins") or {}).get(key)
     model_configuration = manifest.get("model_configuration") or {}
     configured = model_configuration.get("zones")
     display = configured or manifest.get("zone_display") or {}
-    if key == "-99":
-        return (display.get("names") or {}).get(key) or file_label or "Unassigned (ZoneBudget -99)"
+    if key == UNASSIGNED_ZONE_KEY:
+        return (display.get("names") or {}).get(key) or file_label or UNASSIGNED_ZONE_LABEL
     return (
         (display.get("names") or {}).get(key)
         or file_label
@@ -317,8 +390,17 @@ def hashfile(path):
     return h.hexdigest()
 
 
-def utm_to_web_mercator(easting, northing, zone=10):
-    """NAD83 GRS80 UTM north to EPSG:3857; suitable for imagery overlay."""
+def utm_to_web_mercator(easting: float, northing: float, zone: int = 10) -> list[float]:
+    """Convert NAD83 UTM north coordinates in metres to Web Mercator (EPSG:3857).
+
+    Inverts the transverse Mercator projection on the GRS80 ellipsoid with the
+    standard series expansion, then applies the spherical Web Mercator
+    projection for imagery overlay. NAD83 latitudes and longitudes are used
+    without a datum transformation. The caller supplies the UTM zone (default
+    10, as for C2VSimFG); the input CRS is assumed, not verified. Raises
+    ValueError beyond the Web Mercator latitude limit, which usually indicates
+    incorrect coordinate settings.
+    """
     a = 6378137.0
     f = 1 / 298.257222101
     e2 = f * (2 - f)
@@ -356,20 +438,31 @@ def utm_to_web_mercator(easting, northing, zone=10):
         )
         / cosphi
     )
-    if not -math.radians(85.05112878) < lat < math.radians(85.05112878):
+    latitude_limit = math.radians(WEB_MERCATOR_MAX_LATITUDE_DEGREES)
+    if not -latitude_limit < lat < latitude_limit:
         raise ValueError("Node outside Web Mercator extent; check input CRS")
     return [a * lon, a * math.log(math.tan(math.pi / 4 + lat / 2))]
 
 
-def aggregate_groups(conn, group, source_codes=None):
-    """Sum each source/date/category across member elements once per build."""
+def aggregate_groups(
+    conn: sqlite3.Connection, group: str, source_codes: dict[str, list[str]] | None = None
+) -> None:
+    """Store subregion or zone acreage totals for every source and endpoint.
+
+    ``group`` is ``"region"`` (IWFM subregion, stored in ``region_areas``) or
+    ``"subbasin"`` (ZoneBudget zone, stored in ``subbasin_areas``). For each
+    source, normalized endpoint, and group, the members' float32 element
+    vectors are summed as Python floats and stored as one little-endian float64
+    vector in the category order of ``source_codes`` (default: the C2VSimFG
+    codes). Commits after each source; prints progress.
+    """
     table = "region_areas" if group == "region" else "subbasin_areas"
     conn.execute(
         f"CREATE TABLE {table}(source TEXT, effective TEXT, {group} INTEGER, vals BLOB, PRIMARY KEY(source,effective,{group})) WITHOUT ROWID"
     )
     for source, codes in (source_codes or {s: c for s, (_, c) in SOURCES.items()}).items():
-        n = len(codes)
-        fmt = "<" + "f" * n
+        category_count = len(codes)
+        element_vector_format = "<" + "f" * category_count
         for (effective,) in conn.execute(
             "SELECT DISTINCT effective FROM areas WHERE source=? ORDER BY effective",
             (source,),
@@ -379,53 +472,80 @@ def aggregate_groups(conn, group, source_codes=None):
                 f"SELECT e.{group},a.vals FROM areas a JOIN elements e ON e.id=a.element WHERE a.source=? AND a.effective=?",
                 (source, effective),
             ):
-                summed = totals.setdefault(group_id, [0.0] * n)
-                for i, v in enumerate(struct.unpack(fmt, blob)):
-                    summed[i] += v
+                summed = totals.setdefault(group_id, [0.0] * category_count)
+                for i, acres in enumerate(struct.unpack(element_vector_format, blob)):
+                    summed[i] += acres
             conn.executemany(
                 f"INSERT INTO {table} VALUES (?,?,?,?)",
                 [
-                    (source, effective, r, struct.pack("<" + "d" * n, *vals))
-                    for r, vals in totals.items()
+                    (
+                        source,
+                        effective,
+                        group_id,
+                        struct.pack("<" + "d" * category_count, *group_totals),
+                    )
+                    for group_id, group_totals in totals.items()
                 ],
             )
         conn.commit()
     print(f"Aggregated {group} time series", flush=True)
 
 
-def build(args, *, imagery):
+def build(args: argparse.Namespace, *, imagery: str) -> None:
+    """Build a viewer snapshot: landuse.sqlite, manifest.json, and index.html.
+
+    Reads geometry and land-use inputs through the iwfm-io adapter and, when
+    ``args.input`` contains one DAT or ZIP file whose name includes "zbudget" or
+    "zonedef", a horizontal ZoneBudget zone definition. Writes to
+    ``args.output``:
+
+    - ``elements``: element ID, subregion, zone (null without a zone
+      definition), area in acres (square-metre area divided by
+      SQUARE_METRES_PER_ACRE), and Web Mercator vertices;
+    - ``areas``: one float32 acreage vector per source, normalized endpoint,
+      and element (see store_source);
+    - ``region_areas`` and ``subbasin_areas``: float64 group totals
+      (aggregate_groups).
+
+    Each source keeps its own endpoints from January 1 of the year before
+    ``start_year`` onward, so the first charted interval has a stored start.
+    The manifest records this independent source coverage and the common map
+    display coverage from reconcile_dates. Replaces existing snapshot files and
+    prints progress. Raises ValueError for invalid options or inputs.
+    """
     from iwfm_build import AdapterBuild, validate_build_options
 
     validate_build_options(args)
     adapter_build = AdapterBuild(args)
     html = render_viewer(imagery=imagery)
-    indir, out = Path(args.input), Path(args.output)
-    out.mkdir(parents=True, exist_ok=True)
+    input_directory, output_directory = Path(args.input), Path(args.output)
+    output_directory.mkdir(parents=True, exist_ok=True)
     paths = adapter_build.paths
     print("Reading geometry...", flush=True)
-    elems = geometry(paths["nodes"], paths["elements"])
-    zones = [
-        p
-        for p in indir.iterdir()
-        if p.suffix.lower() in (".dat", ".zip")
-        and ("zbudget" in p.stem.lower() or "zonedef" in p.stem.lower())
+    elements = geometry(paths["nodes"], paths["elements"])
+    element_ids = {element[0] for element in elements}
+    zone_files = [
+        path
+        for path in input_directory.iterdir()
+        if path.suffix.lower() in (".dat", ".zip")
+        and ("zbudget" in path.stem.lower() or "zonedef" in path.stem.lower())
     ]
-    if len(zones) > 1:
+    if len(zone_files) > 1:
         raise ValueError(
-            f"Expected at most one ZoneBudget zone definition; found {[p.name for p in zones]}"
+            f"Expected at most one ZoneBudget zone definition; found {[p.name for p in zone_files]}"
         )
-    zone_names, zone_by_element = subbasins(zones[0], {e[0] for e in elems}) if zones else ({}, {})
-    zone_ids = set(zone_names) - {-99} if zones else None
+    zone_names, zone_by_element = subbasins(zone_files[0], element_ids) if zone_files else ({}, {})
+    zone_ids = set(zone_names) - {UNASSIGNED_ZONE_ID} if zone_files else None
     zone_labels = (
-        {zone_id: label for zone_id, label in zone_names.items() if zone_id != -99}
-        if zones
+        {zone_id: label for zone_id, label in zone_names.items() if zone_id != UNASSIGNED_ZONE_ID}
+        if zone_files
         else None
     )
-    if zones:
-        paths["subbasins"] = zones[0]
-    db = out / "landuse.sqlite"
-    db.unlink(missing_ok=True)
-    conn = sqlite3.connect(db)
+    if zone_files:
+        paths["subbasins"] = zone_files[0]
+    database_path = output_directory / "landuse.sqlite"
+    database_path.unlink(missing_ok=True)
+    conn = sqlite3.connect(database_path)
     conn.executescript(
         "PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF; CREATE TABLE areas(source TEXT, effective TEXT, element INTEGER, vals BLOB, PRIMARY KEY(source,effective,element)) WITHOUT ROWID; CREATE TABLE elements(id INTEGER PRIMARY KEY, region INTEGER, subbasin INTEGER, acres REAL, xy TEXT);"
     )
@@ -433,88 +553,100 @@ def build(args, *, imagery):
         "INSERT INTO elements VALUES (?,?,?,?,?)",
         [
             (
-                i,
-                r,
-                zone_by_element.get(i),
-                a / 4046.8564224,
+                element_id,
+                subregion_id,
+                zone_by_element.get(element_id),
+                area_m2 / SQUARE_METRES_PER_ACRE,
                 json.dumps(
-                    [utm_to_web_mercator(x, y, args.utm_zone) for x, y in xy],
+                    [utm_to_web_mercator(x, y, args.utm_zone) for x, y in vertices],
                     separators=(",", ":"),
                 ),
             )
-            for i, r, a, xy in elems
+            for element_id, subregion_id, area_m2, vertices in elements
         ],
     )
-    valid = {e[0] for e in elems}
+    # Retain the preceding endpoints for the initial chart interval context.
+    min_date = f"{args.start_year - 1}-01-01"
     all_dates = {}
-    configured = adapter_build is not None and getattr(adapter_build, "config", None) is not None
-    for s in adapter_build.adapter.sources if configured else SOURCES:
-        # Retain preceding endpoints for the initial chart interval context.
-        all_dates[s] = adapter_build.parse_area(
-            conn, s, f"{args.start_year - 1}-01-01", valid, SOURCES[s][1]
+    configured = getattr(adapter_build, "config", None) is not None
+    for source in adapter_build.adapter.sources if configured else SOURCES:
+        all_dates[source] = adapter_build.parse_area(
+            conn, source, min_date, element_ids, SOURCES[source][1]
         )
-        retained = [d for d in all_dates[s] if d >= f"{args.start_year - 1}-01-01"]
-        for d in retained:
+        retained = [endpoint for endpoint in all_dates[source] if endpoint >= min_date]
+        for endpoint in retained:
             count = conn.execute(
-                "SELECT COUNT(*) FROM areas WHERE source=? AND effective=?", (s, d)
+                "SELECT COUNT(*) FROM areas WHERE source=? AND effective=?", (source, endpoint)
             ).fetchone()[0]
-            if count != len(elems):
-                raise ValueError(f"{s} {d}: {count} rows, expected {len(elems)}")
+            if count != len(elements):
+                raise ValueError(f"{source} {endpoint}: {count} rows, expected {len(elements)}")
         conn.commit()
     codes = adapter_build.codes if configured else {s: c for s, (_, c) in SOURCES.items()}
     aggregate_groups(conn, "region", codes)
-    if zones:
+    if zone_files:
         aggregate_groups(conn, "subbasin", codes)
-    max_year = 0  # Set from the final interval endpoints below.
     manifest = {
         "start_year": args.start_year,
-        "last_year": max_year,
-        "count": len(elems),
+        "last_year": 0,  # Set by reconcile_dates from the final interval endpoints.
+        "count": len(elements),
         "utm_zone": args.utm_zone,
         "map_crs": "EPSG:3857",
-        "sources": {s: {"file": p.name, "sha256": hashfile(p)} for s, p in paths.items()},
+        "sources": {
+            name: {"file": path.name, "sha256": hashfile(path)} for name, path in paths.items()
+        },
         "subbasins": zone_names,
         "dates": {
-            s: [d for d in ds if d >= f"{args.start_year - 1}-01-01"] for s, ds in all_dates.items()
+            source: [endpoint for endpoint in endpoints if endpoint >= min_date]
+            for source, endpoints in all_dates.items()
         },
         "codes": {s: c for s, (_, c) in SOURCES.items()},
         "labels": LABELS,
         "date_note": "",
     }
     reconcile_dates(manifest)
-    max_year = manifest["last_year"]
     manifest["input_reader"] = adapter_build.metadata
     if configured:
         presentation = adapter_build.presentation(
             zone_ids=zone_ids,
             zone_labels=zone_labels,
-            zone_definition=zones[0] if zones else None,
+            zone_definition=zone_files[0] if zone_files else None,
         )
         manifest["codes"] = codes
         manifest["labels"] = presentation["labels"]
         manifest["model_configuration"] = presentation
-    elif zones:
+    elif zone_files:
         from model_configuration import resolve_zone_configuration
 
         if "zone_display" not in manifest:
             manifest["zone_display"] = resolve_zone_configuration(
                 {}, zone_ids=zone_ids, zone_labels=zone_labels
             )
-    (out / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-    (out / "index.html").write_text(html, encoding="utf-8")
+    (output_directory / "manifest.json").write_text(
+        json.dumps(manifest, indent=2), encoding="utf-8"
+    )
+    (output_directory / "index.html").write_text(html, encoding="utf-8")
     conn.execute("ANALYZE")
     conn.commit()
     conn.close()
     print(
-        f"Built {out}: {len(elems):,} elements; display years {args.start_year}–{max_year}",
+        f"Built {output_directory}: {len(elements):,} elements; "
+        f"display years {args.start_year}–{manifest['last_year']}",
         flush=True,
     )
 
 
-from viewer_renderer import render_viewer
+def serve(args: argparse.Namespace, *, imagery: str) -> None:
+    """Serve an existing snapshot to a browser at ``http://127.0.0.1:<port>/``.
 
-
-def serve(args, *, imagery):
+    Reads ``manifest.json`` once and opens ``landuse.sqlite`` read-only for
+    each geometry or acreage API request; the adapter dependencies are not
+    needed. For display year Y, each
+    source independently uses the interval containing its July 1 map query
+    date, within the common map display coverage. Element values are summed
+    from stored float32 vectors and subregion and zone values from float64
+    vectors. Invalid query values receive HTTP 400 and unknown paths HTTP 404.
+    Runs until interrupted.
+    """
     out = Path(args.output)
     manifest = reconcile_dates(json.loads((out / "manifest.json").read_text()))
     db = out / "landuse.sqlite"
@@ -522,6 +654,7 @@ def serve(args, *, imagery):
 
     @lru_cache(maxsize=100)
     def chosen(year):
+        """Map each source to its stored endpoint for the July 1 query date of ``year``."""
         t = f"{year}-07-01"
         found = {}
         for s, ds in manifest["dates"].items():
@@ -614,7 +747,7 @@ def serve(args, *, imagery):
                         return self.send_json({"values": result, "effective": active})
                     if u.path == "/api/elements":
                         ids = sorted(set(int(x) for x in q["ids"][0].split(",")))
-                        if not ids or len(ids) > 500:
+                        if not ids or len(ids) > MAX_SELECTED_ELEMENTS:
                             raise ValueError("Select between 1 and 500 elements")
                         year = int(q["year"][0])
                         active = chosen(year)
@@ -802,54 +935,66 @@ async function api(path){
 """
 
 
-def export_web(args, *, imagery):
-    """Export a read-only static site; viewers need a web server, not Python."""
-    source, out = Path(args.output), Path(args.web_output)
+def export_web(args: argparse.Namespace, *, imagery: str) -> None:
+    """Export an existing snapshot as a static site; viewers need a web server, not Python.
+
+    Writes to ``args.web_output``: ``index.html`` with the static data API,
+    ``manifest.json``, ``geometry.json``, ``years/<Y>.bin.gz`` for each display
+    year (float32 element acreages selected by each source's July 1 map query
+    date, one row per element in ID order with every source's categories in
+    manifest order), float64 subregion and zone histories in
+    ``history/region.json.gz`` and ``history/subbasin.json.gz``, element
+    histories in ``history/elements/<shard>.json.gz`` (ELEMENT_HISTORY_SHARD_SIZE
+    elements per shard in ID order), and ``README.txt``. Replaces existing
+    ``years`` and ``history`` directories. Raises ValueError if an element
+    lacks a stored vector for a selected endpoint.
+    """
+    snapshot_directory, out = Path(args.output), Path(args.web_output)
     html = render_viewer(imagery=imagery)
-    manifest = reconcile_dates(json.loads((source / "manifest.json").read_text()))
+    manifest = reconcile_dates(json.loads((snapshot_directory / "manifest.json").read_text()))
     out.mkdir(parents=True, exist_ok=True)
     for generated in ("years", "history"):
         if (out / generated).exists():
             shutil.rmtree(out / generated)
     (out / "years").mkdir(exist_ok=True)
     (out / "history" / "elements").mkdir(parents=True, exist_ok=True)
-    db = source / "landuse.sqlite"
+    db = snapshot_directory / "landuse.sqlite"
     conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
     elements = list(conn.execute("SELECT id,region,subbasin,acres,xy FROM elements ORDER BY id"))
-    ids = {eid: i for i, (eid, *_) in enumerate(elements)}
-    geometry = [
-        {"id": eid, "region": r, "subbasin": b, "acres": a, "xy": json.loads(xy)}
-        for eid, r, b, a, xy in elements
+    element_positions = {element_id: i for i, (element_id, *_) in enumerate(elements)}
+    element_records = [
+        {"id": element_id, "region": region, "subbasin": zone, "acres": acres, "xy": json.loads(xy)}
+        for element_id, region, zone, acres, xy in elements
     ]
     (out / "geometry.json").write_text(
-        json.dumps(geometry, separators=(",", ":")), encoding="utf-8"
+        json.dumps(element_records, separators=(",", ":")), encoding="utf-8"
     )
     (out / "manifest.json").write_text(
         json.dumps(manifest, separators=(",", ":")), encoding="utf-8"
     )
-    codes = list(manifest["codes"])
-    width = sum(len(manifest["codes"][s]) for s in codes)
-    offsets = {}
-    n = 0
-    for s in codes:
-        offsets[s] = n
-        n += len(manifest["codes"][s])
+    sources = list(manifest["codes"])
+    width = sum(len(manifest["codes"][source]) for source in sources)
+    column_offsets = {}
+    offset = 0
+    for source in sources:
+        column_offsets[source] = offset
+        offset += len(manifest["codes"][source])
     for year in range(manifest["start_year"], manifest["last_year"] + 1):
-        t = f"{year}-07-01"
+        map_query_date = f"{year}-07-01"
         data = bytearray(len(elements) * width * 4)
-        for s in codes:
-            effective = period_end_for_day(manifest["dates"][s], t)
+        for source in sources:
+            effective = period_end_for_day(manifest["dates"][source], map_query_date)
             count = 0
-            for eid, blob in conn.execute(
+            for element_id, blob in conn.execute(
                 "SELECT element,vals FROM areas WHERE source=? AND effective=?",
-                (s, effective),
+                (source, effective),
             ):
-                i = ids[eid]
-                start = (i * width + offsets[s]) * 4
+                position = element_positions[element_id]
+                start = (position * width + column_offsets[source]) * 4
                 data[start : start + len(blob)] = blob
                 count += 1
             if count != len(elements):
-                raise ValueError(f"{s} {effective}: {count} elements")
+                raise ValueError(f"{source} {effective}: {count} elements")
         with gzip.open(out / "years" / f"{year}.bin.gz", "wb", compresslevel=6) as f:
             f.write(data)
     print(
@@ -863,11 +1008,13 @@ def export_web(args, *, imagery):
         if mode == "subbasin" and not manifest.get("subbasins"):
             continue
         histories = {}
-        for source, effective, gid, blob in conn.execute(
+        for source, effective, group_id, blob in conn.execute(
             f"SELECT source,effective,{key},vals FROM {table} ORDER BY {key},source,effective"
         ):
-            vals = struct.unpack("<" + "d" * len(manifest["codes"][source]), blob)
-            histories.setdefault(gid, {}).setdefault(source, []).append([effective, vals])
+            acreage_vector = struct.unpack("<" + "d" * len(manifest["codes"][source]), blob)
+            histories.setdefault(group_id, {}).setdefault(source, []).append(
+                [effective, acreage_vector]
+            )
         with gzip.open(
             out / "history" / f"{mode}.json.gz", "wt", encoding="utf-8", compresslevel=6
         ) as f:
@@ -886,16 +1033,16 @@ def export_web(args, *, imagery):
         ) as f:
             json.dump(shard, f, separators=(",", ":"))
 
-    for eid, source, effective, blob in conn.execute(
+    for element_id, source, effective, blob in conn.execute(
         "SELECT element,source,effective,vals FROM areas ORDER BY element,source,effective"
     ):
-        shard_id = ids[eid] // 128
+        shard_id = element_positions[element_id] // ELEMENT_HISTORY_SHARD_SIZE
         if current != shard_id:
             flush(current)
             shard = {}
             current = shard_id
-        vals = struct.unpack("<" + "f" * len(manifest["codes"][source]), blob)
-        shard.setdefault(eid, {}).setdefault(source, []).append([effective, vals])
+        acreage_vector = struct.unpack("<" + "f" * len(manifest["codes"][source]), blob)
+        shard.setdefault(element_id, {}).setdefault(source, []).append([effective, acreage_vector])
     flush(current)
     conn.close()
     old = "async function api(path){let r=await fetch(path);if(!r.ok)throw Error(await r.text());return r.json()}"

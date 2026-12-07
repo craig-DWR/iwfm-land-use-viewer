@@ -1,4 +1,8 @@
-"""Read v4.11 land-use inputs for independent use and opt-in viewer builds."""
+"""Read IWFM v4.11 root-zone land-use inputs through iwfm-io.
+
+This adapter is the input reader for all viewer snapshot builds and can also be
+used independently of the viewer.
+"""
 
 from bisect import bisect_right
 from dataclasses import dataclass

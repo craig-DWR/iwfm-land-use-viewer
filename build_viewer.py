@@ -222,7 +222,7 @@ def preflight(project):
             split_keyed_line,
         )
         from iwfm_io.readers import preprocessor
-        from model_configuration import resolve_configuration
+        from model_configuration import UNASSIGNED_ZONE_ID, resolve_configuration
 
         if project.coverage_start:
             context = f"coverage_start in {project.config_path}"
@@ -334,9 +334,11 @@ def preflight(project):
             from c2vsim_landuse_explorer_expanded import subbasins
 
             zone_labels, _ = subbasins(project.zone_definition, prepared.adapter.element_ids)
-            zone_ids = set(zone_labels) - {-99}
+            zone_ids = set(zone_labels) - {UNASSIGNED_ZONE_ID}
             zone_labels = {
-                zone_id: label for zone_id, label in zone_labels.items() if zone_id != -99
+                zone_id: label
+                for zone_id, label in zone_labels.items()
+                if zone_id != UNASSIGNED_ZONE_ID
             }
         context = f"presentation_config: {project.presentation_config}"
         resolve_configuration(

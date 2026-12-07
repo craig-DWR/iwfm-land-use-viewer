@@ -9,6 +9,14 @@ LEGACY_ZONE_NAMES = json.loads(
     (Path(__file__).resolve().with_name("subbasin_names.json")).read_text(encoding="utf-8")
 )
 
+# ZoneBudget zone reserved for model elements without a zone assignment.
+# Python code uses the integer ID; manifests and JSON payloads use the string key.
+# The embedded viewer JavaScript repeats "-99" and this label; keep them
+# consistent until the JavaScript is restructured (LU-11).
+UNASSIGNED_ZONE_ID = -99
+UNASSIGNED_ZONE_KEY = str(UNASSIGNED_ZONE_ID)
+UNASSIGNED_ZONE_LABEL = "Unassigned (ZoneBudget -99)"
+
 
 PALETTE = [
     "#137f8b",
@@ -76,13 +84,13 @@ def resolve_zone_configuration(
         if not isinstance(key, str) or not re.fullmatch(r"-?(?:0|[1-9]\d*)", key):
             raise ValueError(f"zones.names key {key!r} must be an integer ZoneBudget zone ID")
         zone_id = int(key)
-        if zone_id == -99:
+        if zone_id == UNASSIGNED_ZONE_ID:
             raise ValueError("zones.names cannot configure reserved unassigned zone -99")
         configured[key] = _label(value, f"zones.names[{key!r}]").strip()
     if zone_ids is None:
         names = configured
     else:
-        valid = {int(zone_id) for zone_id in zone_ids if int(zone_id) != -99}
+        valid = {int(zone_id) for zone_id in zone_ids if int(zone_id) != UNASSIGNED_ZONE_ID}
         unknown = set(configured) - {str(zone_id) for zone_id in valid}
         if unknown:
             raise ValueError(
@@ -100,7 +108,7 @@ def resolve_zone_configuration(
             ):
                 file_label = f"{singular} {zone_id}"
             names[key] = configured.get(key, file_label.strip())
-        names["-99"] = "Unassigned (ZoneBudget -99)"
+        names[UNASSIGNED_ZONE_KEY] = UNASSIGNED_ZONE_LABEL
     return {"singular": singular, "plural": plural, "names": names}
 
 
@@ -114,8 +122,8 @@ def apply_legacy_zone_names(manifest):
         return manifest
     names = {}
     for zone_id, label in (manifest.get("subbasins") or {}).items():
-        if zone_id == "-99":
-            names[zone_id] = "Unassigned (ZoneBudget -99)"
+        if zone_id == UNASSIGNED_ZONE_KEY:
+            names[zone_id] = UNASSIGNED_ZONE_LABEL
         elif label in LEGACY_ZONE_NAMES:
             names[zone_id] = f"{LEGACY_ZONE_NAMES[label]} ({label})"
         else:
@@ -136,7 +144,7 @@ def legacy_c2_zone_settings(zone_definition, zone_labels):
         return None
     names = {}
     for zone_id, label in (zone_labels or {}).items():
-        if int(zone_id) == -99 or not isinstance(label, str):
+        if int(zone_id) == UNASSIGNED_ZONE_ID or not isinstance(label, str):
             continue
         names[str(zone_id)] = (
             f"{LEGACY_ZONE_NAMES[label]} ({label})" if label in LEGACY_ZONE_NAMES else label

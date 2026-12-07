@@ -22,6 +22,14 @@ for authorized interface work. Adoption does not establish current interface
 conformance. Use [CONTRIBUTING.md](CONTRIBUTING.md) for the code map, setup,
 verification commands, and shared-standard provenance.
 
+Implementation reports must include a brief coding-standard and readability
+self-assessment of newly written and substantially modified code. Review that
+code from the perspective of a groundwater modeler or engineer who did not
+write it, including whether comments and docstrings remain understandable
+without the project's development history. Identify and justify material
+deviations from the standard. Passing tests alone are not sufficient evidence
+of maintainability.
+
 Preserve documented IWFM dates, independent source coverage, units, acreage
 and geometry denominators, category identities, geographic assignments, and
 defaults unless a change is explicitly authorized. Keep missing coverage
