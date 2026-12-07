@@ -97,7 +97,7 @@ def running_viewer(script, snapshot):
             "--port",
             str(port),
         ],
-        cwd=snapshot.parent,
+        cwd=ROOT,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,
         text=True,

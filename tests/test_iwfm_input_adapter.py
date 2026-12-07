@@ -4,8 +4,8 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
+from synthetic_inputs import adapter_for_directory, create_adapter_inputs
 from iwfm_input_adapter import (
-    C2VSIMFG_ALIASES,
     IWFMInputAdapter,
     InputValidationError,
     UnitBasis,
@@ -29,53 +29,11 @@ class AdapterTests(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.directory = Path(self.temporary.name)
-        self.root = self.directory / "root.dat"
-        self.root.write_text(
-            "#4.11\n0.001\n100\n0.083333\n0\n"
-            "nonponded.dat / AGNPFL\nurban.dat / URBFL\n"
-            "1 0.1 0.2 0.4 0.5 1 1 1 1 1 0 0 0 1\n"
-            "2 0.1 0.2 0.4 0.5 1 1 1 1 1 0 0 0 1\n",
-            encoding="utf-8",
-        )
-        (self.directory / "nonponded.dat").write_text(
-            "3 / NCROP\n1 / FLDMD\nOR / CCODE[1]\nGR / CCODE[2]\nAL / CCODE[3]\n"
-            "nonponded_area.dat / LUFLNP\n2 / NBCROP\nAL / BCCODE[1]\nOR / BCCODE[2]\n"
-            " / CLWUBUDFL\n / CRZBUDFL\nroots.dat / RZFRACFL\n1 / FACT\n"
-            "1 2 1\n2 2 1\n3 2 1\n"
-            "0 60 60 60\n0 1 1 1\n0 0 0 0\n0 1 1 1\n"
-            "min.dat / MINSMFL\n0 1 1 1\n / TRGSMFL\n"
-            "0 0 0 0\n0 0 0 0\n / DPFL\n0 0.5 0.2 0.2 0.2\n",
-            encoding="utf-8",
-        )
-        (self.directory / "urban.dat").write_text(
-            "urban_area.dat / LUFLU\n1\n2\npop.dat\nwater.dat\nspec.dat\n"
-            "0 0.3 60 1 1 0.5 1 0 0 1\n0 0.5 0.2\n",
-            encoding="utf-8",
-        )
+        self.root = create_adapter_inputs(self.directory)
         self.area_path = self.directory / "nonponded_area.dat"
-        self.area_path.write_text(
-            "43560 / FACTLNNP\n1 / NSPLNNP\n0 / NFQLNNP\n / DSSFL\nC data\n"
-            "09/30/2019_24:00 2 44 55 66\n1 11 22 33\n"
-            "09/30/2020_24:00 1 0 2 3\n2 4 5 6\n",
-            encoding="utf-8",
-        )
-        (self.directory / "urban_area.dat").write_text(
-            "43560\n1\n0\n / DSSFL\nC data\n"
-            "03/31/2019_24:00 1 0\n2 10\n"
-            "03/31/2020_24:00 2 20\n1 0\n",
-            encoding="utf-8",
-        )
 
     def adapter(self, **kwargs):
-        return IWFMInputAdapter(
-            self.root,
-            working_directory=self.directory,
-            element_ids={1, 2},
-            unit_basis=UnitBasis("square_feet", "synthetic fixture declared square feet"),
-            coverage_start=datetime(2018, 10, 1),
-            legacy_aliases=C2VSIMFG_ALIASES,
-            **kwargs,
-        )
+        return adapter_for_directory(self.directory, **kwargs)
 
     def test_reordered_crops_without_names(self):
         source = self.adapter().read_source("nonponded")

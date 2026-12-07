@@ -12,6 +12,7 @@ import importlib.util
 import json
 import sqlite3
 import sys
+from contextlib import closing
 from pathlib import Path
 
 API = r"""
@@ -96,27 +97,9 @@ def encode(data: bytes) -> str:
     return base64.b64encode(gzip.compress(data, compresslevel=9, mtime=0)).decode("ascii")
 
 
-def export(data: Path, viewer: Path, html: Path) -> None:
-    """Write one self-contained HTML viewer from an existing snapshot.
-
-    ``data`` is the snapshot directory, ``viewer`` the entry-point script whose
-    imagery template (``HTML``) and ``reconcile_dates`` are used, and ``html``
-    the output file. Every stored interval of every source is embedded, not
-    only the July 1 map query dates, so charts keep each source's independent
-    endpoints. For each source, every distinct float32 acreage vector is stored
-    once in a dictionary block (``<source>-values``), and a little-endian
-    uint32 index block (``<source>-indices``) gives each endpoint and element
-    its dictionary position (endpoint-major, elements in ID order). Blocks are
-    gzip-compressed and base64-encoded. Raises ValueError if the manifest and
-    database dates disagree, a stored vector has an unexpected size, records
-    are missing, or the viewer template is unsupported.
-    """
-    spec = importlib.util.spec_from_file_location("viewer_template", viewer)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    manifest = module.reconcile_dates(json.loads((data / "manifest.json").read_text()))
-    conn = sqlite3.connect(f"file:{(data / 'landuse.sqlite').resolve()}?mode=ro", uri=True)
-    elements = conn.execute(
+def embedded_snapshot_blocks(connection: sqlite3.Connection, manifest: dict) -> list[str]:
+    """Encode geometry and every stored source interval as HTML script blocks."""
+    elements = connection.execute(
         "SELECT id,region,subbasin,acres,xy FROM elements ORDER BY id"
     ).fetchall()
     geometry = [
@@ -142,7 +125,7 @@ def export(data: Path, viewer: Path, html: Path) -> None:
     for source, codes in manifest["codes"].items():
         dates = [
             row[0]
-            for row in conn.execute(
+            for row in connection.execute(
                 "SELECT DISTINCT effective FROM areas WHERE source=? ORDER BY effective",
                 (source,),
             )
@@ -154,7 +137,7 @@ def export(data: Path, viewer: Path, html: Path) -> None:
         dictionary = {}
         values = bytearray()
         seen = 0
-        for endpoint, element_id, blob in conn.execute(
+        for endpoint, element_id, blob in connection.execute(
             "SELECT effective,element,vals FROM areas WHERE source=? ORDER BY effective,element",
             (source,),
         ):
@@ -176,7 +159,32 @@ def export(data: Path, viewer: Path, html: Path) -> None:
             f"{source}: {seen:,} records -> {len(dictionary):,} unique vectors; embedded {size / 1048576:.2f} MiB",
             flush=True,
         )
-    conn.close()
+    return blocks
+
+
+def export(data: Path, viewer: Path, html: Path) -> None:
+    """Write one self-contained HTML viewer from an existing snapshot.
+
+    ``data`` is the snapshot directory, ``viewer`` the entry-point script whose
+    imagery template (``HTML``) and ``reconcile_dates`` are used, and ``html``
+    the output file. Every stored interval of every source is embedded, not
+    only the July 1 map query dates, so charts keep each source's independent
+    endpoints. For each source, every distinct float32 acreage vector is stored
+    once in a dictionary block (``<source>-values``), and a little-endian
+    uint32 index block (``<source>-indices``) gives each endpoint and element
+    its dictionary position (endpoint-major, elements in ID order). Blocks are
+    gzip-compressed and base64-encoded. Raises ValueError if the manifest and
+    database dates disagree, a stored vector has an unexpected size, records
+    are missing, or the viewer template is unsupported.
+    """
+    spec = importlib.util.spec_from_file_location("viewer_template", viewer)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    manifest = module.reconcile_dates(json.loads((data / "manifest.json").read_text()))
+    with closing(
+        sqlite3.connect(f"file:{(data / 'landuse.sqlite').resolve()}?mode=ro", uri=True)
+    ) as connection:
+        blocks = embedded_snapshot_blocks(connection, manifest)
     old = "async function api(path){let r=await fetch(path);if(!r.ok)throw Error(await r.text());return r.json()}"
     if module.HTML.count(old) != 1:
         raise ValueError("Unsupported viewer template")

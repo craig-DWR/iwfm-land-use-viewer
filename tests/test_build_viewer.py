@@ -2,7 +2,6 @@ import json
 import tempfile
 import unittest
 import re
-import shutil
 import sqlite3
 import struct
 import subprocess
@@ -14,6 +13,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from build_viewer import ProjectError, load_project
+from synthetic_inputs import create_adapter_inputs, create_two_element_mesh
 
 
 class ProjectTests(unittest.TestCase):
@@ -93,25 +93,8 @@ class ProjectTests(unittest.TestCase):
             self.load()
 
     def prepare_deck(self):
-        import test_iwfm_input_adapter as fixtures
-
-        fixture = fixtures.AdapterTests()
-        fixture.setUp()
-        self.addCleanup(fixture.doCleanups)
-        for path in fixture.directory.iterdir():
-            shutil.copy2(path, self.directory / path.name)
-        (self.directory / "nodes.dat").write_text(
-            "4\n3.2808\n1 500000 4400000\n2 500100 4400000\n3 500100 4400100\n4 500000 4400100\n",
-            encoding="utf-8",
-        )
-        (self.directory / "elements.dat").write_text(
-            "2\n1\nRegion / RNAME1\n1 1 2 3 0 1\n2 1 3 4 0 1\n", encoding="utf-8"
-        )
-        (self.directory / "pp.in").write_text(
-            "Fixture\n / 1: BINARY\nelements.dat / 2: ELEMENT\nnodes.dat / 3: NODE\n"
-            " / 4: STRATA\n / 5: STREAM\n / 6: LAKE\n0\n0\n1\nFEET\n0.000022957\nACRES\n",
-            encoding="utf-8",
-        )
+        create_adapter_inputs(self.directory)
+        create_two_element_mesh(self.directory)
         presentation = {
             "version": 1,
             "model_title": "Fixture land use",

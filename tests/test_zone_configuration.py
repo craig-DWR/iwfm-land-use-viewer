@@ -4,6 +4,7 @@ import sqlite3
 import struct
 import tempfile
 import unittest
+from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -11,6 +12,7 @@ from types import SimpleNamespace
 from landuse_viewer_backend import reconcile_dates, subbasins, zone_display_name
 from iwfm_input_adapter import Category
 from model_configuration import apply_legacy_zone_names, resolve_zone_configuration
+from synthetic_inputs import adapter_for_directory, create_adapter_inputs, create_two_element_mesh
 from viewer_renderer import render_viewer
 
 
@@ -200,28 +202,14 @@ class LegacyZoneCompatibilityTests(unittest.TestCase):
 
 class ZoneBuildTests(unittest.TestCase):
     def setUp(self):
-        import test_iwfm_input_adapter as fixtures
-
-        self.fixture = fixtures.AdapterTests()
-        self.fixture.setUp()
-        self.addCleanup(self.fixture.doCleanups)
-        self.directory = self.fixture.directory
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.directory = Path(temporary.name)
+        self.root = create_adapter_inputs(self.directory)
         self.inputs = self.directory / "flat"
         self.inputs.mkdir()
-        (self.inputs / "Fixture_Nodes.dat").write_text(
-            "4\n3.2808\n1 500000 4400000\n2 500100 4400000\n3 500100 4400100\n4 500000 4400100\n",
-            encoding="utf-8",
-        )
-        (self.inputs / "Fixture_Elements.dat").write_text(
-            "2\n1\nRegion / RNAME1\n1 1 2 3 0 1\n2 1 3 4 0 1\n",
-            encoding="utf-8",
-        )
-        self.preprocessor = self.inputs / "pp.in"
-        self.preprocessor.write_text(
-            "Fixture\n / 1: BINARY\nFixture_Elements.dat / 2: ELEMENT\n"
-            "Fixture_Nodes.dat / 3: NODE\n / 4: STRATA\n / 5: STREAM\n"
-            " / 6: LAKE\n0\n0\n1\nFEET\n0.000022957\nACRES\n",
-            encoding="utf-8",
+        _, _, self.preprocessor = create_two_element_mesh(
+            self.inputs, nodes_name="Fixture_Nodes.dat", elements_name="Fixture_Elements.dat"
         )
         self.zone_file = self.inputs / "Fixture_ZoneDef.dat"
         self.zone_file.write_text(
@@ -243,7 +231,7 @@ class ZoneBuildTests(unittest.TestCase):
                 start_year=2019,
                 utm_zone=10,
                 reader="iwfm-io",
-                rootzone_main=str(self.fixture.root),
+                rootzone_main=str(self.root),
                 preprocessor_main=str(self.preprocessor),
                 simulation_main=None,
                 coverage_start="2018-10-01",
@@ -267,7 +255,7 @@ class ZoneBuildTests(unittest.TestCase):
         first = self.directory / "zone-first"
         manifest = self.build(first, config)
         self.assertEqual(manifest["model_configuration"]["zones"]["names"]["1"], "Colusa County")
-        with sqlite3.connect(first / "landuse.sqlite") as connection:
+        with closing(sqlite3.connect(first / "landuse.sqlite")) as connection:
             self.assertEqual(
                 connection.execute("SELECT id,subbasin FROM elements ORDER BY id").fetchall(),
                 [(1, 1), (2, 2)],
@@ -297,7 +285,7 @@ class ZoneBuildTests(unittest.TestCase):
         renamed["zones"]["names"] = {"1": "First County", "2": "Second County"}
         second = self.directory / "zone-second"
         self.build(second, renamed)
-        with sqlite3.connect(second / "landuse.sqlite") as connection:
+        with closing(sqlite3.connect(second / "landuse.sqlite")) as connection:
             second_rows = connection.execute(
                 "SELECT source,effective,subbasin,vals FROM subbasin_areas ORDER BY source,effective,subbasin"
             ).fetchall()
@@ -318,10 +306,12 @@ class ZoneBuildTests(unittest.TestCase):
         output = self.directory / "zone-summed-crops"
         self.build(output, config)
         element_crops = (
-            self.fixture.adapter().read_source("nonponded").values_at(datetime(2019, 7, 1))
+            adapter_for_directory(self.directory)
+            .read_source("nonponded")
+            .values_at(datetime(2019, 7, 1))
         )
         expected = tuple(element_crops.loc[[1, 2]].sum(axis=0))
-        with sqlite3.connect(output / "landuse.sqlite") as connection:
+        with closing(sqlite3.connect(output / "landuse.sqlite")) as connection:
             actual = struct.unpack(
                 "<ddd",
                 connection.execute(
@@ -350,7 +340,7 @@ class ZoneBuildTests(unittest.TestCase):
             manifest["model_configuration"]["zones"]["names"],
             {"77": "Future County"},
         )
-        with sqlite3.connect(output / "landuse.sqlite") as connection:
+        with closing(sqlite3.connect(output / "landuse.sqlite")) as connection:
             self.assertEqual(
                 connection.execute(
                     "SELECT name FROM sqlite_master WHERE type='table' AND name='subbasin_areas'"
@@ -370,7 +360,7 @@ class ZoneBuildTests(unittest.TestCase):
         output = self.directory / "with-unassigned"
         manifest = self.build(output, config)
         self.assertEqual(manifest["subbasins"]["-99"], "Unassigned (ZoneBudget -99)")
-        with sqlite3.connect(output / "landuse.sqlite") as connection:
+        with closing(sqlite3.connect(output / "landuse.sqlite")) as connection:
             self.assertEqual(
                 connection.execute(
                     "SELECT id,region,subbasin FROM elements ORDER BY id"

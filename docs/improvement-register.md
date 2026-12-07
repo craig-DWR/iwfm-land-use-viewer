@@ -486,7 +486,8 @@ adopting any of these conventions.
   periods (LU-12); M12 embedded JavaScript readability and application
   structure (LU-11); and M13 generic model configuration and remaining
   C2VSimFG defaults (LU-03/LU-12).
-- **L3.5c.1 implementation (December 7, 2026; pending independent review):**
+- **L3.5c.1 implementation (independently accepted and committed December 7,
+  2026; `9a756da8d52921e8869950062fc8dd5e96062dfe`):**
   [AGENTS.md](../AGENTS.md) now requires a coding-standard and readability
   self-assessment in implementation reports. Outdated opt-in adapter and
   legacy-geometry wording was corrected. Consequential functions in
@@ -513,10 +514,37 @@ adopting any of these conventions.
   All 97 maintained tests, including the `python -S` deployment tests,
   Ruff formatting verification, and `git diff --check` passed. No
   operational snapshot was rebuilt.
-- **Remaining work:** L3.5c.2 (M06, M05, M03), then L3.5c.3 (M04), then
-  L3.5d. A01 is a proposed minor portability and privacy improvement for
-  L3.5c.3, pending owner agreement: the static export `README.txt`
-  currently records the absolute local path of the static output directory.
+- **L3.5c.2 implementation:** M06 moved shared synthetic input creation into
+  `tests/synthetic_inputs.py` and removed test-fixture reuse through manually
+  constructed `unittest.TestCase` instances. M05 now closes snapshot-build,
+  static-export, standalone-export, and read-only zone-test connections when
+  scopes exit, including failure paths, without changing explicit commits or
+  transaction boundaries. M03 extracts zone-definition lookup, snapshot
+  database initialization, element-record storage, source storage, and
+  manifest construction from the builder coordinator; static export data
+  writing and standalone snapshot encoding also have focused helpers.
+  Failure-path resource tests and independent acreage/coordinate expectations
+  were added. The existing `python -S` serving test now launches from the
+  repository rather than its temporary output directory, avoiding a Windows
+  temporary-directory cleanup failure while retaining standard-library-only
+  execution.
+- **L3.5c.2 verification:** All 101 maintained tests passed with no warnings;
+  both `python -S` deployment tests passed. Ruff formatting verification
+  passed for all 19 Python files, as did `git diff --check`. Repeated synthetic
+  builds matched all 42 build artifact identities, 18 manifest byte/content/
+  key-order comparisons, and 48 static-export file comparisons (gzip content
+  compared decompressed). One controlled adapter regression build reproduced
+  the accepted 219,484,160-byte database SHA-256
+  `f49d467f33d514f743f611caf6ecc5911270da0afc5355d3ebdda36bc78e656c`;
+  the parsed manifest and serialized key order also match. All 14 frozen
+  input hashes matched before and after the build. Evidence and logs are
+  retained outside the repository; no operational data or generated output
+  was added to the checkout.
+- **Remaining work:** L3.5c.3 (M04 local API separation), then L3.5d final
+  verification and LU-10 closeout. A01 remains a proposed minor portability
+  and privacy improvement for L3.5c.3, pending owner agreement: the static
+  export `README.txt` currently records the absolute local path of the static
+  output directory. M08–M13 remain deferred to their recorded workstreams.
 - **Preliminary acceptance:** Make small changes with clear responsibilities,
   traceable units and conventions, and focused tests. Follow Coding and
   Maintainability Standard v1.1 and apply Ruff 0.14.3 formatting with its

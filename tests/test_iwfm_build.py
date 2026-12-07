@@ -1,3 +1,4 @@
+import json
 import sqlite3
 import struct
 import subprocess
@@ -8,9 +9,9 @@ from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
-import test_iwfm_input_adapter as fixtures
 from iwfm_build import AdapterBuild, store_source
-from landuse_viewer_backend import geometry
+from landuse_viewer_backend import geometry, write_element_records
+from synthetic_inputs import adapter_for_directory, create_adapter_inputs
 
 
 class GeometryTests(unittest.TestCase):
@@ -50,19 +51,59 @@ class GeometryTests(unittest.TestCase):
                     self.read_triangle(coordinates)
 
 
+class ElementRecordTests(unittest.TestCase):
+    def test_element_records_store_acres_and_expected_web_mercator_coordinates(self):
+        connection = sqlite3.connect(":memory:")
+        self.addCleanup(connection.close)
+        connection.execute(
+            "CREATE TABLE elements(id INTEGER, region INTEGER, subbasin INTEGER, acres REAL, xy TEXT)"
+        )
+        write_element_records(
+            connection,
+            [
+                (
+                    7,
+                    3,
+                    40.0,
+                    [(500000.0, 4400000.0), (500100.0, 4400000.0), (500100.0, 4400100.0)],
+                )
+            ],
+            {7: 23},
+            10,
+        )
+        element_id, region, zone, acres, encoded_coordinates = connection.execute(
+            "SELECT id,region,subbasin,acres,xy FROM elements"
+        ).fetchone()
+        self.assertEqual((element_id, region, zone), (7, 3, 23))
+        self.assertAlmostEqual(acres, 0.009884215258686614, places=15)
+        coordinates = json.loads(encoded_coordinates)
+        expected = [
+            [-13692297.36757265, 4829665.799635149],
+            [-13692167.428137764, 4829665.798785413],
+            [-13692167.426445, 4829796.256722069],
+        ]
+        for actual_vertex, expected_vertex in zip(coordinates, expected, strict=True):
+            for actual, expected_coordinate in zip(actual_vertex, expected_vertex, strict=True):
+                self.assertAlmostEqual(actual, expected_coordinate, places=8)
+
+
 class BuildTests(unittest.TestCase):
     def setUp(self):
-        self.fixture = fixtures.AdapterTests()
-        self.fixture.setUp()
-        self.addCleanup(self.fixture.doCleanups)
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.directory = Path(temporary.name)
+        self.root = create_adapter_inputs(self.directory)
         self.connection = sqlite3.connect(":memory:")
         self.addCleanup(self.connection.close)
         self.connection.execute(
             "CREATE TABLE areas(source TEXT,effective TEXT,element INTEGER,vals BLOB)"
         )
 
+    def adapter(self, **kwargs):
+        return adapter_for_directory(self.directory, **kwargs)
+
     def test_normalized_values_are_reordered_by_alias_and_stored_float32(self):
-        source = self.fixture.adapter().read_source("nonponded")
+        source = self.adapter().read_source("nonponded")
         dates = store_source(self.connection, source, ["GR", "AL", "OR"], "2019-01-01")
         self.assertEqual(dates, ["2019-10-01", "2020-10-01"])
         blob = self.connection.execute(
@@ -71,7 +112,7 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(struct.unpack("<fff", blob), (22, 33, 11))
 
     def test_retention_keeps_separate_source_dates(self):
-        urban = self.fixture.adapter().read_source("urban")
+        urban = self.adapter().read_source("urban")
         store_source(self.connection, urban, ["U"], "2020-01-01")
         self.assertEqual(
             self.connection.execute("SELECT DISTINCT effective FROM areas").fetchall(),
@@ -79,7 +120,7 @@ class BuildTests(unittest.TestCase):
         )
 
     def test_alias_mismatch_does_not_fall_back(self):
-        source = self.fixture.adapter().read_source("nonponded")
+        source = self.adapter().read_source("nonponded")
         with self.assertRaisesRegex(ValueError, "do not match C2VSimFG aliases"):
             store_source(self.connection, source, ["OR", "GR"], "2019-01-01")
         self.assertEqual(self.connection.execute("SELECT COUNT(*) FROM areas").fetchone()[0], 0)
@@ -88,7 +129,7 @@ class BuildTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Supply --simulation-main or --coverage-start"):
             AdapterBuild(
                 SimpleNamespace(
-                    rootzone_main=str(self.fixture.root),
+                    rootzone_main=str(self.root),
                     preprocessor_main="fixture.in",
                     coverage_start=None,
                     simulation_main=None,
@@ -117,7 +158,7 @@ class BuildTests(unittest.TestCase):
             "c2vsim_landuse_explorer_naip.py",
         ]:
             with self.subTest(script=script):
-                output = self.fixture.directory / f"{script}-legacy-output"
+                output = self.directory / f"{script}-legacy-output"
                 result = subprocess.run(
                     [
                         sys.executable,
@@ -126,7 +167,7 @@ class BuildTests(unittest.TestCase):
                         str(root / script),
                         "build",
                         "--input",
-                        str(self.fixture.directory),
+                        str(self.directory),
                         "--output",
                         str(output),
                         "--reader",
@@ -144,7 +185,7 @@ class BuildTests(unittest.TestCase):
 
     def test_legacy_style_build_without_main_files_gets_migration_guidance(self):
         root = Path(__file__).resolve().parents[1]
-        output = self.fixture.directory / "missing-main-output"
+        output = self.directory / "missing-main-output"
         result = subprocess.run(
             [
                 sys.executable,
@@ -153,7 +194,7 @@ class BuildTests(unittest.TestCase):
                 str(root / "c2vsim_landuse_explorer_expanded.py"),
                 "build",
                 "--input",
-                str(self.fixture.directory),
+                str(self.directory),
                 "--output",
                 str(output),
             ],
@@ -170,20 +211,20 @@ class BuildTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         cases = [
             ([], "--rootzone-main and --preprocessor-main"),
-            (["--rootzone-main", str(self.fixture.root)], "--preprocessor-main"),
+            (["--rootzone-main", str(self.root)], "--preprocessor-main"),
             (
                 [
                     "--rootzone-main",
-                    str(self.fixture.root),
+                    str(self.root),
                     "--preprocessor-main",
-                    str(self.fixture.directory / "fixture.in"),
+                    str(self.directory / "fixture.in"),
                 ],
                 "--simulation-main or --coverage-start",
             ),
         ]
         for index, (arguments, expected) in enumerate(cases):
             with self.subTest(expected=expected):
-                output = self.fixture.directory / f"incomplete-adapter-{index}"
+                output = self.directory / f"incomplete-adapter-{index}"
                 result = subprocess.run(
                     [
                         sys.executable,
@@ -194,7 +235,7 @@ class BuildTests(unittest.TestCase):
                         "--reader",
                         "iwfm-io",
                         "--input",
-                        str(self.fixture.directory),
+                        str(self.directory),
                         "--output",
                         str(output),
                         *arguments,
@@ -219,13 +260,13 @@ class BuildTests(unittest.TestCase):
                 "--reader",
                 "iwfm-io",
                 "--input",
-                str(self.fixture.directory),
+                str(self.directory),
                 "--output",
-                str(self.fixture.directory / "unavailable"),
+                str(self.directory / "unavailable"),
                 "--rootzone-main",
-                str(self.fixture.root),
+                str(self.root),
                 "--preprocessor-main",
-                str(self.fixture.directory / "fixture.in"),
+                str(self.directory / "fixture.in"),
                 "--coverage-start",
                 "2018-10-01",
             ],
@@ -235,7 +276,7 @@ class BuildTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("requirements-adapter.txt", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
-        self.assertFalse((self.fixture.directory / "unavailable").exists())
+        self.assertFalse((self.directory / "unavailable").exists())
 
     def test_staggered_coverage_does_not_extend_annual_maps(self):
         import c2vsim_landuse_explorer_expanded as viewer
@@ -259,9 +300,9 @@ class BuildTests(unittest.TestCase):
             self.assertIsNone(viewer.period_end_for_day(manifest["dates"][name], "2024-10-01"))
 
     def test_verified_bdt_and_explicit_coverage_start(self):
-        directory = self.fixture.directory
-        self.fixture.root.write_text(
-            self.fixture.root.read_text().replace(
+        directory = self.directory
+        self.root.write_text(
+            self.root.read_text().replace(
                 "urban.dat / URBFL",
                 "urban.dat / URBFL\nponded.dat / PFL\nnative.dat / NVRVFL",
             ),
@@ -283,7 +324,7 @@ class BuildTests(unittest.TestCase):
             encoding="utf-8",
         )
         args = SimpleNamespace(
-            rootzone_main=str(self.fixture.root),
+            rootzone_main=str(self.root),
             preprocessor_main=str(pp),
             simulation_main=str(simulation),
             coverage_start=None,

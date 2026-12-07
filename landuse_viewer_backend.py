@@ -6,6 +6,8 @@ options on either compatibility entry point. Serve and export existing SQLite
 snapshots independently of the input reader.
 """
 
+from __future__ import annotations
+
 import argparse
 import gzip
 import hashlib
@@ -17,12 +19,13 @@ import sqlite3
 import struct
 import sys
 import zipfile
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import date, timedelta
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
+from typing import TYPE_CHECKING
 
 from model_configuration import (
     UNASSIGNED_ZONE_ID,
@@ -31,6 +34,9 @@ from model_configuration import (
     apply_legacy_zone_names,
 )
 from viewer_renderer import render_viewer
+
+if TYPE_CHECKING:
+    from iwfm_build import AdapterBuild
 
 # International acre; element areas in square metres are divided by this value.
 SQUARE_METRES_PER_ACRE = 4046.8564224
@@ -129,6 +135,8 @@ def reconcile_dates(manifest: dict) -> dict:
     source's final interval. Also sets ``date_convention`` and ``date_note`` and
     applies C2VSimFG legacy zone names to older snapshots. Modifies and returns
     ``manifest``; raises ValueError if July 1 of ``start_year`` is not covered.
+    It does not validate the independent beginning-coverage boundary; ingestion
+    obtains that boundary from the simulation BDT or explicit configuration.
     """
     # July 1 queries sources independently; maps stop at common coverage, not the longest chart.
     final_endpoints = [max(source_dates) for source_dates in manifest["dates"].values()]
@@ -491,12 +499,156 @@ def aggregate_groups(
     print(f"Aggregated {group} time series", flush=True)
 
 
+def find_zone_definition(input_directory: Path) -> Path | None:
+    """Find the optional horizontal ZoneBudget definition in an input directory."""
+    zone_files = [
+        path
+        for path in input_directory.iterdir()
+        if path.suffix.lower() in (".dat", ".zip")
+        and ("zbudget" in path.stem.lower() or "zonedef" in path.stem.lower())
+    ]
+    if len(zone_files) > 1:
+        raise ValueError(
+            f"Expected at most one ZoneBudget zone definition; found "
+            f"{[path.name for path in zone_files]}"
+        )
+    return zone_files[0] if zone_files else None
+
+
+def initialize_snapshot_database(connection: sqlite3.Connection) -> None:
+    """Create the snapshot's element and acreage tables with existing PRAGMA settings."""
+    connection.executescript(
+        "PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF; CREATE TABLE areas(source TEXT, effective TEXT, element INTEGER, vals BLOB, PRIMARY KEY(source,effective,element)) WITHOUT ROWID; CREATE TABLE elements(id INTEGER PRIMARY KEY, region INTEGER, subbasin INTEGER, acres REAL, xy TEXT);"
+    )
+
+
+def write_element_records(
+    connection: sqlite3.Connection,
+    elements: list[tuple[int, int, float, list[tuple[float, float]]]],
+    zone_by_element: dict[int, int],
+    utm_zone: int,
+) -> None:
+    """Insert mesh elements with acres and Web Mercator vertices into the snapshot."""
+    connection.executemany(
+        "INSERT INTO elements VALUES (?,?,?,?,?)",
+        [
+            (
+                element_id,
+                subregion_id,
+                zone_by_element.get(element_id),
+                area_m2 / SQUARE_METRES_PER_ACRE,
+                json.dumps(
+                    [utm_to_web_mercator(x, y, utm_zone) for x, y in vertices],
+                    separators=(",", ":"),
+                ),
+            )
+            for element_id, subregion_id, area_m2, vertices in elements
+        ],
+    )
+
+
+def store_land_use_sources(
+    connection: sqlite3.Connection,
+    adapter_build: AdapterBuild,
+    element_ids: set[int],
+    start_year: int,
+) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
+    """Store complete source intervals from January before the first map year onward."""
+    min_date = f"{start_year - 1}-01-01"
+    source_dates = {}
+    configured = adapter_build.config is not None
+    sources = adapter_build.adapter.sources if configured else SOURCES
+    for source in sources:
+        source_dates[source] = adapter_build.parse_area(
+            connection, source, min_date, element_ids, SOURCES[source][1]
+        )
+        retained_dates = [
+            interval_end for interval_end in source_dates[source] if interval_end >= min_date
+        ]
+        for interval_end in retained_dates:
+            count = connection.execute(
+                "SELECT COUNT(*) FROM areas WHERE source=? AND effective=?",
+                (source, interval_end),
+            ).fetchone()[0]
+            if count != len(element_ids):
+                raise ValueError(
+                    f"{source} {interval_end}: {count} rows, expected {len(element_ids)}"
+                )
+        connection.commit()
+    codes = (
+        adapter_build.codes
+        if configured
+        else {source: values for source, (_, values) in SOURCES.items()}
+    )
+    return source_dates, codes
+
+
+def build_manifest(
+    args: argparse.Namespace,
+    source_paths: dict[str, Path],
+    element_count: int,
+    zone_names: dict[int, str | None],
+    zone_definition: Path | None,
+    source_dates: dict[str, list[str]],
+    codes: dict[str, list[str]],
+    adapter_build: AdapterBuild,
+) -> dict:
+    """Assemble and reconcile the snapshot manifest without changing key order."""
+    min_date = f"{args.start_year - 1}-01-01"
+    zone_ids = set(zone_names) - {UNASSIGNED_ZONE_ID} if zone_definition else None
+    zone_labels = (
+        {zone_id: label for zone_id, label in zone_names.items() if zone_id != UNASSIGNED_ZONE_ID}
+        if zone_definition
+        else None
+    )
+    manifest = {
+        "start_year": args.start_year,
+        "last_year": 0,  # Set by reconcile_dates from the final interval endpoints.
+        "count": element_count,
+        "utm_zone": args.utm_zone,
+        "map_crs": "EPSG:3857",
+        "sources": {
+            name: {"file": path.name, "sha256": hashfile(path)}
+            for name, path in source_paths.items()
+        },
+        "subbasins": zone_names,
+        "dates": {
+            source: [endpoint for endpoint in endpoints if endpoint >= min_date]
+            for source, endpoints in source_dates.items()
+        },
+        "codes": {source: values for source, (_, values) in SOURCES.items()},
+        "labels": LABELS,
+        "date_note": "",
+    }
+    reconcile_dates(manifest)
+    manifest["input_reader"] = adapter_build.metadata
+    configured = adapter_build.config is not None
+    if configured:
+        presentation = adapter_build.presentation(
+            zone_ids=zone_ids,
+            zone_labels=zone_labels,
+            zone_definition=zone_definition,
+        )
+        manifest["codes"] = codes
+        manifest["labels"] = presentation["labels"]
+        manifest["model_configuration"] = presentation
+    elif zone_definition:
+        from model_configuration import resolve_zone_configuration
+
+        if "zone_display" not in manifest:
+            manifest["zone_display"] = resolve_zone_configuration(
+                {}, zone_ids=zone_ids, zone_labels=zone_labels
+            )
+    return manifest
+
+
 def build(args: argparse.Namespace, *, imagery: str) -> None:
     """Build a viewer snapshot: landuse.sqlite, manifest.json, and index.html.
 
-    Reads geometry and land-use inputs through the iwfm-io adapter and, when
-    ``args.input`` contains one DAT or ZIP file whose name includes "zbudget" or
-    "zonedef", a horizontal ZoneBudget zone definition. Writes to
+    Reads mesh geometry with the viewer's geometry reader and land-use inputs
+    through the iwfm-io adapter. When ``args.input`` contains one DAT or ZIP
+    file whose name includes "zbudget" or "zonedef", it reads a horizontal
+    ZoneBudget zone definition. Writes to
     ``args.output``:
 
     - ``elements``: element ID, subregion, zone (null without a zone
@@ -524,110 +676,39 @@ def build(args: argparse.Namespace, *, imagery: str) -> None:
     print("Reading geometry...", flush=True)
     elements = geometry(paths["nodes"], paths["elements"])
     element_ids = {element[0] for element in elements}
-    zone_files = [
-        path
-        for path in input_directory.iterdir()
-        if path.suffix.lower() in (".dat", ".zip")
-        and ("zbudget" in path.stem.lower() or "zonedef" in path.stem.lower())
-    ]
-    if len(zone_files) > 1:
-        raise ValueError(
-            f"Expected at most one ZoneBudget zone definition; found {[p.name for p in zone_files]}"
-        )
-    zone_names, zone_by_element = subbasins(zone_files[0], element_ids) if zone_files else ({}, {})
-    zone_ids = set(zone_names) - {UNASSIGNED_ZONE_ID} if zone_files else None
-    zone_labels = (
-        {zone_id: label for zone_id, label in zone_names.items() if zone_id != UNASSIGNED_ZONE_ID}
-        if zone_files
-        else None
+    zone_definition = find_zone_definition(input_directory)
+    zone_names, zone_by_element = (
+        subbasins(zone_definition, element_ids) if zone_definition else ({}, {})
     )
-    if zone_files:
-        paths["subbasins"] = zone_files[0]
+    if zone_definition:
+        paths["subbasins"] = zone_definition
     database_path = output_directory / "landuse.sqlite"
     database_path.unlink(missing_ok=True)
-    conn = sqlite3.connect(database_path)
-    conn.executescript(
-        "PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF; CREATE TABLE areas(source TEXT, effective TEXT, element INTEGER, vals BLOB, PRIMARY KEY(source,effective,element)) WITHOUT ROWID; CREATE TABLE elements(id INTEGER PRIMARY KEY, region INTEGER, subbasin INTEGER, acres REAL, xy TEXT);"
-    )
-    conn.executemany(
-        "INSERT INTO elements VALUES (?,?,?,?,?)",
-        [
-            (
-                element_id,
-                subregion_id,
-                zone_by_element.get(element_id),
-                area_m2 / SQUARE_METRES_PER_ACRE,
-                json.dumps(
-                    [utm_to_web_mercator(x, y, args.utm_zone) for x, y in vertices],
-                    separators=(",", ":"),
-                ),
-            )
-            for element_id, subregion_id, area_m2, vertices in elements
-        ],
-    )
-    # Retain the preceding endpoints for the initial chart interval context.
-    min_date = f"{args.start_year - 1}-01-01"
-    all_dates = {}
-    configured = getattr(adapter_build, "config", None) is not None
-    for source in adapter_build.adapter.sources if configured else SOURCES:
-        all_dates[source] = adapter_build.parse_area(
-            conn, source, min_date, element_ids, SOURCES[source][1]
+    with closing(sqlite3.connect(database_path)) as connection:
+        initialize_snapshot_database(connection)
+        write_element_records(connection, elements, zone_by_element, args.utm_zone)
+        source_dates, codes = store_land_use_sources(
+            connection, adapter_build, element_ids, args.start_year
         )
-        retained = [endpoint for endpoint in all_dates[source] if endpoint >= min_date]
-        for endpoint in retained:
-            count = conn.execute(
-                "SELECT COUNT(*) FROM areas WHERE source=? AND effective=?", (source, endpoint)
-            ).fetchone()[0]
-            if count != len(elements):
-                raise ValueError(f"{source} {endpoint}: {count} rows, expected {len(elements)}")
-        conn.commit()
-    codes = adapter_build.codes if configured else {s: c for s, (_, c) in SOURCES.items()}
-    aggregate_groups(conn, "region", codes)
-    if zone_files:
-        aggregate_groups(conn, "subbasin", codes)
-    manifest = {
-        "start_year": args.start_year,
-        "last_year": 0,  # Set by reconcile_dates from the final interval endpoints.
-        "count": len(elements),
-        "utm_zone": args.utm_zone,
-        "map_crs": "EPSG:3857",
-        "sources": {
-            name: {"file": path.name, "sha256": hashfile(path)} for name, path in paths.items()
-        },
-        "subbasins": zone_names,
-        "dates": {
-            source: [endpoint for endpoint in endpoints if endpoint >= min_date]
-            for source, endpoints in all_dates.items()
-        },
-        "codes": {s: c for s, (_, c) in SOURCES.items()},
-        "labels": LABELS,
-        "date_note": "",
-    }
-    reconcile_dates(manifest)
-    manifest["input_reader"] = adapter_build.metadata
-    if configured:
-        presentation = adapter_build.presentation(
-            zone_ids=zone_ids,
-            zone_labels=zone_labels,
-            zone_definition=zone_files[0] if zone_files else None,
+        aggregate_groups(connection, "region", codes)
+        if zone_definition:
+            aggregate_groups(connection, "subbasin", codes)
+        manifest = build_manifest(
+            args,
+            paths,
+            len(elements),
+            zone_names,
+            zone_definition,
+            source_dates,
+            codes,
+            adapter_build,
         )
-        manifest["codes"] = codes
-        manifest["labels"] = presentation["labels"]
-        manifest["model_configuration"] = presentation
-    elif zone_files:
-        from model_configuration import resolve_zone_configuration
-
-        if "zone_display" not in manifest:
-            manifest["zone_display"] = resolve_zone_configuration(
-                {}, zone_ids=zone_ids, zone_labels=zone_labels
-            )
-    (output_directory / "manifest.json").write_text(
-        json.dumps(manifest, indent=2), encoding="utf-8"
-    )
-    (output_directory / "index.html").write_text(html, encoding="utf-8")
-    conn.execute("ANALYZE")
-    conn.commit()
-    conn.close()
+        (output_directory / "manifest.json").write_text(
+            json.dumps(manifest, indent=2), encoding="utf-8"
+        )
+        (output_directory / "index.html").write_text(html, encoding="utf-8")
+        connection.execute("ANALYZE")
+        connection.commit()
     print(
         f"Built {output_directory}: {len(elements):,} elements; "
         f"display years {args.start_year}–{manifest['last_year']}",
@@ -935,41 +1016,22 @@ async function api(path){
 """
 
 
-def export_web(args: argparse.Namespace, *, imagery: str) -> None:
-    """Export an existing snapshot as a static site; viewers need a web server, not Python.
-
-    Writes to ``args.web_output``: ``index.html`` with the static data API,
-    ``manifest.json``, ``geometry.json``, ``years/<Y>.bin.gz`` for each display
-    year (float32 element acreages selected by each source's July 1 map query
-    date, one row per element in ID order with every source's categories in
-    manifest order), float64 subregion and zone histories in
-    ``history/region.json.gz`` and ``history/subbasin.json.gz``, element
-    histories in ``history/elements/<shard>.json.gz`` (ELEMENT_HISTORY_SHARD_SIZE
-    elements per shard in ID order), and ``README.txt``. Replaces existing
-    ``years`` and ``history`` directories. Raises ValueError if an element
-    lacks a stored vector for a selected endpoint.
-    """
-    snapshot_directory, out = Path(args.output), Path(args.web_output)
-    html = render_viewer(imagery=imagery)
-    manifest = reconcile_dates(json.loads((snapshot_directory / "manifest.json").read_text()))
-    out.mkdir(parents=True, exist_ok=True)
-    for generated in ("years", "history"):
-        if (out / generated).exists():
-            shutil.rmtree(out / generated)
-    (out / "years").mkdir(exist_ok=True)
-    (out / "history" / "elements").mkdir(parents=True, exist_ok=True)
-    db = snapshot_directory / "landuse.sqlite"
-    conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
-    elements = list(conn.execute("SELECT id,region,subbasin,acres,xy FROM elements ORDER BY id"))
+def write_static_export_data(
+    connection: sqlite3.Connection, output_directory: Path, manifest: dict
+) -> None:
+    """Write geometry, annual maps, and source histories from a snapshot database."""
+    elements = list(
+        connection.execute("SELECT id,region,subbasin,acres,xy FROM elements ORDER BY id")
+    )
     element_positions = {element_id: i for i, (element_id, *_) in enumerate(elements)}
     element_records = [
         {"id": element_id, "region": region, "subbasin": zone, "acres": acres, "xy": json.loads(xy)}
         for element_id, region, zone, acres, xy in elements
     ]
-    (out / "geometry.json").write_text(
+    (output_directory / "geometry.json").write_text(
         json.dumps(element_records, separators=(",", ":")), encoding="utf-8"
     )
-    (out / "manifest.json").write_text(
+    (output_directory / "manifest.json").write_text(
         json.dumps(manifest, separators=(",", ":")), encoding="utf-8"
     )
     sources = list(manifest["codes"])
@@ -985,7 +1047,7 @@ def export_web(args: argparse.Namespace, *, imagery: str) -> None:
         for source in sources:
             effective = period_end_for_day(manifest["dates"][source], map_query_date)
             count = 0
-            for element_id, blob in conn.execute(
+            for element_id, blob in connection.execute(
                 "SELECT element,vals FROM areas WHERE source=? AND effective=?",
                 (source, effective),
             ):
@@ -995,7 +1057,7 @@ def export_web(args: argparse.Namespace, *, imagery: str) -> None:
                 count += 1
             if count != len(elements):
                 raise ValueError(f"{source} {effective}: {count} elements")
-        with gzip.open(out / "years" / f"{year}.bin.gz", "wb", compresslevel=6) as f:
+        with gzip.open(output_directory / "years" / f"{year}.bin.gz", "wb", compresslevel=6) as f:
             f.write(data)
     print(
         f"Exported {manifest['start_year']}–{manifest['last_year']} annual maps",
@@ -1008,7 +1070,7 @@ def export_web(args: argparse.Namespace, *, imagery: str) -> None:
         if mode == "subbasin" and not manifest.get("subbasins"):
             continue
         histories = {}
-        for source, effective, group_id, blob in conn.execute(
+        for source, effective, group_id, blob in connection.execute(
             f"SELECT source,effective,{key},vals FROM {table} ORDER BY {key},source,effective"
         ):
             acreage_vector = struct.unpack("<" + "d" * len(manifest["codes"][source]), blob)
@@ -1016,7 +1078,10 @@ def export_web(args: argparse.Namespace, *, imagery: str) -> None:
                 [effective, acreage_vector]
             )
         with gzip.open(
-            out / "history" / f"{mode}.json.gz", "wt", encoding="utf-8", compresslevel=6
+            output_directory / "history" / f"{mode}.json.gz",
+            "wt",
+            encoding="utf-8",
+            compresslevel=6,
         ) as f:
             json.dump(histories, f, separators=(",", ":"))
     shard = {}
@@ -1026,14 +1091,14 @@ def export_web(args: argparse.Namespace, *, imagery: str) -> None:
         if shard_id is None:
             return
         with gzip.open(
-            out / "history" / "elements" / f"{shard_id:04d}.json.gz",
+            output_directory / "history" / "elements" / f"{shard_id:04d}.json.gz",
             "wt",
             encoding="utf-8",
             compresslevel=6,
         ) as f:
             json.dump(shard, f, separators=(",", ":"))
 
-    for element_id, source, effective, blob in conn.execute(
+    for element_id, source, effective, blob in connection.execute(
         "SELECT element,source,effective,vals FROM areas ORDER BY element,source,effective"
     ):
         shard_id = element_positions[element_id] // ELEMENT_HISTORY_SHARD_SIZE
@@ -1044,7 +1109,35 @@ def export_web(args: argparse.Namespace, *, imagery: str) -> None:
         acreage_vector = struct.unpack("<" + "f" * len(manifest["codes"][source]), blob)
         shard.setdefault(element_id, {}).setdefault(source, []).append([effective, acreage_vector])
     flush(current)
-    conn.close()
+
+
+def export_web(args: argparse.Namespace, *, imagery: str) -> None:
+    """Export an existing snapshot as a static site; viewers need a web server, not Python.
+
+    Writes to ``args.web_output``: ``index.html`` with the static data API,
+    ``manifest.json``, ``geometry.json``, ``years/<Y>.bin.gz`` for each display
+    year (float32 element acreages selected by each source's July 1 map query
+    date, one row per element in ID order with every source's categories in
+    manifest order), float64 subregion and zone histories in
+    ``history/region.json.gz`` and ``history/subbasin.json.gz`` (float64
+    vectors read from the database and serialized as JSON), element histories
+    in ``history/elements/<shard>.json.gz`` (ELEMENT_HISTORY_SHARD_SIZE
+    elements per shard in ID order), and ``README.txt``. Replaces existing
+    ``years`` and ``history`` directories. Raises ValueError if an element
+    lacks a stored vector for a selected endpoint.
+    """
+    snapshot_directory, out = Path(args.output), Path(args.web_output)
+    html = render_viewer(imagery=imagery)
+    manifest = reconcile_dates(json.loads((snapshot_directory / "manifest.json").read_text()))
+    out.mkdir(parents=True, exist_ok=True)
+    for generated in ("years", "history"):
+        if (out / generated).exists():
+            shutil.rmtree(out / generated)
+    (out / "years").mkdir(exist_ok=True)
+    (out / "history" / "elements").mkdir(parents=True, exist_ok=True)
+    db = snapshot_directory / "landuse.sqlite"
+    with closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True)) as connection:
+        write_static_export_data(connection, out, manifest)
     old = "async function api(path){let r=await fetch(path);if(!r.ok)throw Error(await r.text());return r.json()}"
     if html.count(old) != 1:
         raise ValueError("Static API insertion point changed")

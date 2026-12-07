@@ -2,12 +2,14 @@ import copy
 import json
 import sqlite3
 import struct
+import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
 
 from iwfm_input_adapter import Category
 from model_configuration import resolve_configuration
+from synthetic_inputs import create_adapter_inputs, create_two_element_mesh
 
 
 class ConfigurationTests(unittest.TestCase):
@@ -133,27 +135,14 @@ class ConfigurationTests(unittest.TestCase):
             self.assertIn("htmlText(selectionLabel())", module.HTML)
 
     def test_small_deck_builds_with_config_and_labels_do_not_change_values(self):
-        import test_iwfm_input_adapter as fixtures
         import c2vsim_landuse_explorer_expanded as viewer
         import export_landuse_standalone as exporter
 
-        fixture = fixtures.AdapterTests()
-        fixture.setUp()
-        self.addCleanup(fixture.doCleanups)
-        directory = fixture.directory
-        (directory / "nodes.dat").write_text(
-            "4\n3.2808\n1 500000 4400000\n2 500100 4400000\n3 500100 4400100\n4 500000 4400100\n",
-            encoding="utf-8",
-        )
-        (directory / "elements.dat").write_text(
-            "2\n1\nRegion / RNAME1\n1 1 2 3 0 1\n2 1 3 4 0 1\n", encoding="utf-8"
-        )
-        pp = directory / "pp.in"
-        pp.write_text(
-            "Fixture\n / 1: BINARY\nelements.dat / 2: ELEMENT\nnodes.dat / 3: NODE\n"
-            " / 4: STRATA\n / 5: STREAM\n / 6: LAKE\n0\n0\n1\nFEET\n0.000022957\nACRES\n",
-            encoding="utf-8",
-        )
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        directory = Path(temporary.name)
+        root = create_adapter_inputs(directory)
+        _, _, pp = create_two_element_mesh(directory)
         config_path = directory / "config.json"
         config = {
             "version": 1,
@@ -189,7 +178,7 @@ class ConfigurationTests(unittest.TestCase):
                     start_year=2019,
                     utm_zone=10,
                     reader="iwfm-io",
-                    rootzone_main=str(fixture.root),
+                    rootzone_main=str(root),
                     preprocessor_main=str(pp),
                     simulation_main=None,
                     coverage_start="2018-10-01",
