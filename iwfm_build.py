@@ -10,16 +10,12 @@ def add_build_options(parser):
     parser.add_argument("--reader", choices=("legacy", "iwfm-io"), default="legacy")
     parser.add_argument("--rootzone-main", help="Required with --reader iwfm-io")
     parser.add_argument("--preprocessor-main", help="Required with --reader iwfm-io")
-    parser.add_argument(
-        "--simulation-main", help="Read coverage start from simulation BDT"
-    )
+    parser.add_argument("--simulation-main", help="Read coverage start from simulation BDT")
     parser.add_argument(
         "--coverage-start",
         help="Explicit inclusive ISO date/datetime or IWFM timestamp",
     )
-    parser.add_argument(
-        "--model-config", help="Presentation JSON; requires --reader iwfm-io"
-    )
+    parser.add_argument("--model-config", help="Presentation JSON; requires --reader iwfm-io")
 
 
 def store_source(connection, source, expected_aliases, min_date, *, category_ids=False):
@@ -110,9 +106,7 @@ class AdapterBuild:
             with strict_mode(True):
                 simulation = read_simulation_main(args.simulation_main)
             start = parse_iwfm_date(simulation.sim_begin)
-            simulation_root = Path(
-                simulation.file_paths.get("rootzone_main") or ""
-            ).resolve()
+            simulation_root = Path(simulation.file_paths.get("rootzone_main") or "").resolve()
             if simulation_root != root:
                 raise InputValidationError(
                     "Simulation main must reference the supplied --rootzone-main"
@@ -142,9 +136,7 @@ class AdapterBuild:
         )
         self.config = None
         if getattr(args, "model_config", None):
-            self.config = json.loads(
-                Path(args.model_config).read_text(encoding="utf-8")
-            )
+            self.config = json.loads(Path(args.model_config).read_text(encoding="utf-8"))
         self.codes = {}
         self.categories = []
         if self.config is None and set(self.adapter.sources) != {
@@ -153,9 +145,7 @@ class AdapterBuild:
             "native",
             "urban",
         }:
-            raise InputValidationError(
-                "C2VSimFG viewer requires all four land-use components"
-            )
+            raise InputValidationError("C2VSimFG viewer requires all four land-use components")
         self.paths = {
             "nodes": Path(pp.file_paths["node"]),
             "elements": element_path,

@@ -1,8 +1,11 @@
 [tool.ruff]
 required-version = "==0.14.3"
 target-version = "py310"
-line-length = 88
+line-length = 100
 include = ["*.py"]
 
 [tool.ruff.format]
 docstring-code-format = false
+quote-style = "double"
+indent-style = "space"
+line-ending = "lf"

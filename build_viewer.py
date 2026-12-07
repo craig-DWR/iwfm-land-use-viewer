@@ -103,23 +103,15 @@ def load_project(config_path):
         "inputs",
     )
     base = path.parent
-    root = resolve_path(
-        base, inputs["rootzone_main"], "inputs.rootzone_main", kind="file"
-    )
-    pp = resolve_path(
-        base, inputs["preprocessor_main"], "inputs.preprocessor_main", kind="file"
-    )
+    root = resolve_path(base, inputs["rootzone_main"], "inputs.rootzone_main", kind="file")
+    pp = resolve_path(base, inputs["preprocessor_main"], "inputs.preprocessor_main", kind="file")
     simulation = (
-        resolve_path(
-            base, inputs["simulation_main"], "inputs.simulation_main", kind="file"
-        )
+        resolve_path(base, inputs["simulation_main"], "inputs.simulation_main", kind="file")
         if inputs.get("simulation_main")
         else None
     )
     zone = (
-        resolve_path(
-            base, inputs["zone_definition"], "inputs.zone_definition", kind="file"
-        )
+        resolve_path(base, inputs["zone_definition"], "inputs.zone_definition", kind="file")
         if inputs.get("zone_definition")
         else None
     )
@@ -131,8 +123,7 @@ def load_project(config_path):
             "inputs.simulation_main or coverage_start: supply an authoritative coverage beginning"
         )
     if config.get("coverage_start") is not None and (
-        not isinstance(config["coverage_start"], str)
-        or not config["coverage_start"].strip()
+        not isinstance(config["coverage_start"], str) or not config["coverage_start"].strip()
     ):
         raise ProjectError(
             "coverage_start: expected a nonempty ISO date/datetime or IWFM timestamp string"
@@ -160,9 +151,7 @@ def load_project(config_path):
             )
     utm_zone = coordinates["zone"]
     if type(utm_zone) is not int or not 1 <= utm_zone <= 60:
-        raise ProjectError(
-            "coordinates.zone: expected an integer UTM zone from 1 through 60"
-        )
+        raise ProjectError("coordinates.zone: expected an integer UTM zone from 1 through 60")
     fields(config["units"], ["model_area"], [], "units")
     if config["units"]["model_area"] != "square_feet":
         raise ProjectError(
@@ -188,11 +177,7 @@ def load_project(config_path):
         if config.get("snapshot_directory")
         else None
     )
-    if (
-        snapshot
-        and snapshot.exists()
-        and (not snapshot.is_dir() or any(snapshot.iterdir()))
-    ):
+    if snapshot and snapshot.exists() and (not snapshot.is_dir() or any(snapshot.iterdir())):
         raise ProjectError(f"snapshot_directory: must be new or empty: {snapshot}")
     if snapshot:
         if (
@@ -205,13 +190,9 @@ def load_project(config_path):
             )
         for parent in snapshot.parents:
             if parent.exists() and not parent.is_dir():
-                raise ProjectError(
-                    f"snapshot_directory: parent is not a directory: {parent}"
-                )
+                raise ProjectError(f"snapshot_directory: parent is not a directory: {parent}")
     if output in [path, root, pp, simulation, zone, presentation]:
-        raise ProjectError(
-            f"output_html: conflicts with a configuration or input path: {output}"
-        )
+        raise ProjectError(f"output_html: conflicts with a configuration or input path: {output}")
     return Project(
         path,
         root,
@@ -260,9 +241,7 @@ def preflight(project):
         args = SimpleNamespace(
             rootzone_main=str(project.rootzone_main),
             preprocessor_main=str(project.preprocessor_main),
-            simulation_main=str(project.simulation_main)
-            if project.simulation_main
-            else None,
+            simulation_main=str(project.simulation_main) if project.simulation_main else None,
             coverage_start=project.coverage_start,
             start_year=project.start_year,
             model_config=str(project.presentation_config),
@@ -284,9 +263,7 @@ def preflight(project):
                 )
             protected.append(prepared.paths[name].resolve())
         nodes = preprocessor.read_nodes(prepared.paths["nodes"])
-        if not math.isclose(
-            float(nodes.factor.value), 1 / 0.3048, rel_tol=0, abs_tol=0.0001
-        ):
+        if not math.isclose(float(nodes.factor.value), 1 / 0.3048, rel_tol=0, abs_tol=0.0001):
             raise ProjectError(
                 f"coordinates.units: declared metres with model feet requires node FACT approximately 3.28084; "
                 f"found {nodes.factor.value} in {prepared.paths['nodes']}"
@@ -301,12 +278,8 @@ def preflight(project):
             if source == "nonponded":
                 context = "nonponded crop input"
                 prepared.adapter.validate_nonponded_codes()
-            context = (
-                f"inputs.rootzone_main references {source} component {component_path}"
-            )
-            component = read_component(
-                component_path, n_elements=len(prepared.adapter.element_ids)
-            )
+            context = f"inputs.rootzone_main references {source} component {component_path}"
+            component = read_component(component_path, n_elements=len(prepared.adapter.element_ids))
             area_path = prepared.adapter._path(
                 component.file_paths.get("land_use_area"), f"{source} area reference"
             )
@@ -336,9 +309,7 @@ def preflight(project):
                     f"inputs.rootzone_main: unsupported {source} area settings in {area_path}; "
                     "require FACT=1 or 43560, no repetition, and blank DSSFL"
                 )
-            if final_endpoint is None or final_endpoint <= datetime(
-                project.start_year, 7, 1
-            ):
+            if final_endpoint is None or final_endpoint <= datetime(project.start_year, 7, 1):
                 raise ProjectError(
                     f"map.start_year: {project.start_year} July 1 is outside {source} final coverage: {area_path}"
                 )
@@ -364,14 +335,10 @@ def preflight(project):
                 )
             from c2vsim_landuse_explorer_expanded import subbasins
 
-            zone_labels, _ = subbasins(
-                project.zone_definition, prepared.adapter.element_ids
-            )
+            zone_labels, _ = subbasins(project.zone_definition, prepared.adapter.element_ids)
             zone_ids = set(zone_labels) - {-99}
             zone_labels = {
-                zone_id: label
-                for zone_id, label in zone_labels.items()
-                if zone_id != -99
+                zone_id: label for zone_id, label in zone_labels.items() if zone_id != -99
             }
         context = f"presentation_config: {project.presentation_config}"
         resolve_configuration(
@@ -412,9 +379,7 @@ def build_project(project):
         else "c2vsim_landuse_explorer_expanded.py"
     )
     with ExitStack() as stack:
-        scratch = Path(
-            stack.enter_context(tempfile.TemporaryDirectory(prefix="iwfm-viewer-"))
-        )
+        scratch = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="iwfm-viewer-")))
         inputs = scratch / "inputs"
         inputs.mkdir()
         if project.zone_definition:

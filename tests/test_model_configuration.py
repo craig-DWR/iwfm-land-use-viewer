@@ -13,12 +13,8 @@ from model_configuration import resolve_configuration
 class ConfigurationTests(unittest.TestCase):
     def setUp(self):
         self.categories = [
-            Category(
-                "nonponded:OR", "nonponded", 1, "OR", "Nonponded crop 1", "CCODE", "OR"
-            ),
-            Category(
-                "nonponded:GR", "nonponded", 2, "GR", "Nonponded crop 2", "CCODE", "GR"
-            ),
+            Category("nonponded:OR", "nonponded", 1, "OR", "Nonponded crop 1", "CCODE", "OR"),
+            Category("nonponded:GR", "nonponded", 2, "GR", "Nonponded crop 2", "CCODE", "GR"),
         ]
         self.config = {
             "version": 1,
@@ -41,12 +37,8 @@ class ConfigurationTests(unittest.TestCase):
         }
         result = resolve_configuration(self.config, self.categories)
         self.assertEqual(result["codes"]["nonponded"], ["nonponded:OR", "nonponded:GR"])
-        self.assertEqual(
-            result["category_identity"]["nonponded:GR"]["acreage_column"], 2
-        )
-        self.assertEqual(
-            result["labels"]["nonponded:OR"], result["labels"]["nonponded:GR"]
-        )
+        self.assertEqual(result["category_identity"]["nonponded:GR"]["acreage_column"], 2)
+        self.assertEqual(result["labels"]["nonponded:OR"], result["labels"]["nonponded:GR"])
         self.assertEqual(result["groups"][0]["members"], ["nonponded:GR"])
 
     def test_unknown_category_is_actionable(self):
@@ -129,9 +121,7 @@ class ConfigurationTests(unittest.TestCase):
         import c2vsim_landuse_explorer_naip as naip
 
         for module in [expanded, naip]:
-            self.assertIn(
-                "document.querySelector('header h1').textContent=title", module.HTML
-            )
+            self.assertIn("document.querySelector('header h1').textContent=title", module.HTML)
             self.assertIn("document.title=title", module.HTML)
             self.assertIn("ctx.fillText(modelTitle()", module.HTML)
             self.assertIn("return exportPrefix()+'_'", module.HTML)

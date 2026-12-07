@@ -58,9 +58,7 @@ class AdapterTests(unittest.TestCase):
             self.root,
             working_directory=self.directory,
             element_ids={1, 2},
-            unit_basis=UnitBasis(
-                "square_feet", "synthetic fixture declared square feet"
-            ),
+            unit_basis=UnitBasis("square_feet", "synthetic fixture declared square feet"),
             coverage_start=datetime(2018, 10, 1),
             legacy_aliases=C2VSIMFG_ALIASES,
             **kwargs,
@@ -68,12 +66,8 @@ class AdapterTests(unittest.TestCase):
 
     def test_reordered_crops_without_names(self):
         source = self.adapter().read_source("nonponded")
-        self.assertEqual(
-            [category.code for category in source.categories], ["OR", "GR", "AL"]
-        )
-        self.assertEqual(
-            [category.acreage_column for category in source.categories], [1, 2, 3]
-        )
+        self.assertEqual([category.code for category in source.categories], ["OR", "GR", "AL"])
+        self.assertEqual([category.acreage_column for category in source.categories], [1, 2, 3])
         self.assertEqual(
             [category.label for category in source.categories],
             ["Nonponded crop 1", "Nonponded crop 2", "Nonponded crop 3"],
@@ -83,9 +77,7 @@ class AdapterTests(unittest.TestCase):
             ["OR", "GR", "AL"],
         )
         self.assertEqual(source.budget_codes, ("AL", "OR"))
-        self.assertEqual(
-            source.values_at(datetime(2019, 7, 1)).loc[1].tolist(), [11, 22, 33]
-        )
+        self.assertEqual(source.values_at(datetime(2019, 7, 1)).loc[1].tolist(), [11, 22, 33])
 
     def test_names_only_change_labels(self):
         original = self.adapter().read_source("nonponded")
@@ -116,17 +108,13 @@ class AdapterTests(unittest.TestCase):
             [category.label for category in source.categories],
             ["Nonponded crop 1", "Grain", "Nonponded crop 3"],
         )
-        self.assertEqual(
-            source.values_at(datetime(2019, 7, 1)).loc[1].tolist(), [11, 22, 33]
-        )
+        self.assertEqual(source.values_at(datetime(2019, 7, 1)).loc[1].tolist(), [11, 22, 33])
 
     def test_exact_boundary_moves_to_next_block(self):
         source = self.adapter().read_source("nonponded")
         self.assertEqual(source.endpoints, ("09/30/2019_24:00", "09/30/2020_24:00"))
         self.assertEqual(source.endpoint_for(datetime(2019, 10, 1)), "09/30/2020_24:00")
-        self.assertEqual(
-            source.values_at(datetime(2019, 10, 1)).loc[1].tolist(), [0, 2, 3]
-        )
+        self.assertEqual(source.values_at(datetime(2019, 10, 1)).loc[1].tolist(), [0, 2, 3])
 
     def test_coverage_contract_at_both_ends(self):
         source = self.adapter().read_source("nonponded")
@@ -153,9 +141,7 @@ class AdapterTests(unittest.TestCase):
         source = self.adapter().read_source("nonponded")
         for instant in [date(2019, 7, 1), datetime(2019, 7, 1, tzinfo=timezone.utc)]:
             with self.subTest(instant=instant):
-                with self.assertRaisesRegex(
-                    InputValidationError, "naive model datetime"
-                ):
+                with self.assertRaisesRegex(InputValidationError, "naive model datetime"):
                     source.values_at(instant)
 
     def test_zero_and_missing_coverage(self):
@@ -180,9 +166,7 @@ class AdapterTests(unittest.TestCase):
         source = self.adapter().read_source("nonponded")
         self.assertEqual(source.input_factor, 1)
         self.assertEqual(source.input_unit, "square_feet")
-        self.assertAlmostEqual(
-            source.values_at(datetime(2019, 7, 1)).loc[1].iloc[0], 11 / 43560
-        )
+        self.assertAlmostEqual(source.values_at(datetime(2019, 7, 1)).loc[1].iloc[0], 11 / 43560)
 
     def test_unverified_factor_is_rejected(self):
         for factor in [0, 2, -1]:
@@ -198,12 +182,8 @@ class AdapterTests(unittest.TestCase):
                     self.adapter().read_source("nonponded")
 
     def test_unsupported_format_is_clear(self):
-        self.root.write_text(
-            self.root.read_text().replace("#4.11", "#4.13"), encoding="utf-8"
-        )
-        with self.assertRaisesRegex(
-            InputValidationError, "unsupported root-zone format.*4.13"
-        ):
+        self.root.write_text(self.root.read_text().replace("#4.11", "#4.13"), encoding="utf-8")
+        with self.assertRaisesRegex(InputValidationError, "unsupported root-zone format.*4.13"):
             self.adapter()
 
     def test_column_mismatch_is_rejected(self):
@@ -254,12 +234,8 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(
             ponded.values_at(datetime(2020, 7, 1)).loc[1].tolist(), [11, 22, 33, 44, 55]
         )
-        self.assertEqual(
-            [category.legacy_alias for category in native.categories], ["NV", "RV"]
-        )
-        self.assertEqual(
-            native.values_at(datetime(2020, 7, 1)).loc[1].tolist(), [66, 77]
-        )
+        self.assertEqual([category.legacy_alias for category in native.categories], ["NV", "RV"])
+        self.assertEqual(native.values_at(datetime(2020, 7, 1)).loc[1].tolist(), [66, 77])
 
     def test_missing_element_is_rejected(self):
         self.area_path.write_text(
@@ -315,9 +291,7 @@ class AdapterTests(unittest.TestCase):
         )
         self.assertIn("UNITLTOU=FEET", UnitBasis.from_preprocessor(path).evidence)
         path.write_text(path.read_text().replace("FEET", "METERS"), encoding="utf-8")
-        with self.assertRaisesRegex(
-            InputValidationError, "cannot establish model square feet"
-        ):
+        with self.assertRaisesRegex(InputValidationError, "cannot establish model square feet"):
             UnitBasis.from_preprocessor(path)
 
 

@@ -48,9 +48,7 @@ class ProjectTests(unittest.TestCase):
     def test_relative_paths_are_relative_to_json(self):
         project = self.load()
         self.assertEqual(project.rootzone_main, self.directory / "root.dat")
-        self.assertEqual(
-            project.presentation_config, self.directory / "presentation.json"
-        )
+        self.assertEqual(project.presentation_config, self.directory / "presentation.json")
         self.assertEqual(project.output_html, self.directory / "output/viewer.html")
 
     def test_missing_input_identifies_setting_and_path(self):
@@ -167,9 +165,7 @@ class ProjectTests(unittest.TestCase):
             re.S,
         ).group(1)
         manifest = json.loads(payload)
-        self.assertEqual(
-            manifest["model_configuration"]["model_title"], "Fixture land use"
-        )
+        self.assertEqual(manifest["model_configuration"]["model_title"], "Fixture land use")
         self.assertEqual(
             manifest["codes"]["nonponded"],
             ["nonponded:OR", "nonponded:GR", "nonponded:AL"],
@@ -181,9 +177,7 @@ class ProjectTests(unittest.TestCase):
         self.prepare_deck()
         component = self.directory / "nonponded.dat"
         component.write_text(
-            component.read_text(encoding="utf-8").replace(
-                "GR / CCODE[2]", "OR / CCODE[2]"
-            ),
+            component.read_text(encoding="utf-8").replace("GR / CCODE[2]", "OR / CCODE[2]"),
             encoding="utf-8",
         )
         project = self.load()
@@ -317,16 +311,10 @@ class ProjectTests(unittest.TestCase):
         project = self.load()
         with (
             patch("build_viewer.preflight"),
-            patch(
-                "build_viewer.subprocess.run", side_effect=self.fake_build_and_export
-            ),
-            patch(
-                "build_viewer.os.link", side_effect=OSError("unsupported filesystem")
-            ),
+            patch("build_viewer.subprocess.run", side_effect=self.fake_build_and_export),
+            patch("build_viewer.os.link", side_effect=OSError("unsupported filesystem")),
         ):
-            with self.assertRaisesRegex(
-                ProjectError, "atomic no-overwrite publication failed"
-            ):
+            with self.assertRaisesRegex(ProjectError, "atomic no-overwrite publication failed"):
                 build_project(project)
         self.assertFalse(project.output_html.exists())
 

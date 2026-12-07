@@ -94,15 +94,12 @@ def export(data, viewer, html):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     manifest = module.reconcile_dates(json.loads((data / "manifest.json").read_text()))
-    conn = sqlite3.connect(
-        f"file:{(data / 'landuse.sqlite').resolve()}?mode=ro", uri=True
-    )
+    conn = sqlite3.connect(f"file:{(data / 'landuse.sqlite').resolve()}?mode=ro", uri=True)
     elements = conn.execute(
         "SELECT id,region,subbasin,acres,xy FROM elements ORDER BY id"
     ).fetchall()
     geometry = [
-        dict(id=i, region=r, subbasin=b, acres=a, xy=json.loads(xy))
-        for i, r, b, a, xy in elements
+        dict(id=i, region=r, subbasin=b, acres=a, xy=json.loads(xy)) for i, r, b, a, xy in elements
     ]
     ids = {e[0]: i for i, e in enumerate(elements)}
     N = len(elements)
@@ -115,9 +112,7 @@ def export(data, viewer, html):
 
     def add(key, b):
         payload = encode(b)
-        blocks.append(
-            f'<script id="data-{key}" type="application/octet-stream">{payload}</script>'
-        )
+        blocks.append(f'<script id="data-{key}" type="application/octet-stream">{payload}</script>')
         return len(payload)
 
     add("geometry", json.dumps(geometry, separators=(",", ":")).encode())
@@ -154,9 +149,7 @@ def export(data, viewer, html):
             raise ValueError("Missing source records")
         if sys.byteorder != "little":
             indices.byteswap()
-        size = add(source + "-values", values) + add(
-            source + "-indices", indices.tobytes()
-        )
+        size = add(source + "-values", values) + add(source + "-indices", indices.tobytes())
         print(
             f"{source}: {seen:,} records -> {len(dictionary):,} unique vectors; embedded {size / 1048576:.2f} MiB",
             flush=True,
@@ -165,9 +158,7 @@ def export(data, viewer, html):
     old = "async function api(path){let r=await fetch(path);if(!r.ok)throw Error(await r.text());return r.json()}"
     if module.HTML.count(old) != 1:
         raise ValueError("Unsupported viewer template")
-    output = module.HTML.replace(old, API).replace(
-        "<script>", "\n".join(blocks) + "\n<script>", 1
-    )
+    output = module.HTML.replace(old, API).replace("<script>", "\n".join(blocks) + "\n<script>", 1)
     output = output.replace(
         "${manifest.count.toLocaleString()} elements · input snapshot ·",
         "Land use input data ·",

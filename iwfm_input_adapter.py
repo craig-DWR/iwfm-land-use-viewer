@@ -105,13 +105,8 @@ class UnitBasis:
     def from_preprocessor(cls, path: str | Path):
         """Establish model square feet from output units with no length conversion."""
         with strict_mode(True):
-            config = preprocessor.read_preprocessor_main(
-                path, follow_references=False
-            ).config
-        if (
-            str(config.get("unitltou", "")).upper() != "FEET"
-            or config.get("factltou") != 1
-        ):
+            config = preprocessor.read_preprocessor_main(path, follow_references=False).config
+        if str(config.get("unitltou", "")).upper() != "FEET" or config.get("factltou") != 1:
             raise InputValidationError(
                 f"{path}: cannot establish model square feet; require UNITLTOU=FEET and FACTLTOU=1"
             )
@@ -173,10 +168,7 @@ class IWFMInputAdapter:
             not isinstance(element, int) or element <= 0 for element in self.element_ids
         ):
             raise InputValidationError("Expected nonempty positive integer element IDs")
-        if (
-            not isinstance(coverage_start, datetime)
-            or coverage_start.tzinfo is not None
-        ):
+        if not isinstance(coverage_start, datetime) or coverage_start.tzinfo is not None:
             raise InputValidationError("coverage_start must be a naive model datetime")
         if not isinstance(unit_basis, UnitBasis):
             raise InputValidationError("An explicit verified UnitBasis is required")
@@ -251,14 +243,10 @@ class IWFMInputAdapter:
         component_path = self._path(self.rootzone.file_paths.get(role), source)
         with strict_mode(True):
             if source == "nonponded":
-                declaration, declared_entries = self._read_nonponded_declaration(
-                    component_path
-                )
+                declaration, declared_entries = self._read_nonponded_declaration(component_path)
                 declaration.read_keyed_value()
                 budget_count, keyword = declaration.read_keyed_int()
-                budget_entries = [
-                    declaration.read_keyed_value() for column in range(budget_count)
-                ]
+                budget_entries = [declaration.read_keyed_value() for column in range(budget_count)]
                 name_candidates = {}
                 for code, description in declared_entries + budget_entries:
                     name = re.sub(
@@ -285,9 +273,7 @@ class IWFMInputAdapter:
         if any(not code.strip() for code in codes) or len(
             {code.casefold() for code in codes}
         ) != len(codes):
-            raise InputValidationError(
-                f"{component_path}: blank or duplicate category codes"
-            )
+            raise InputValidationError(f"{component_path}: blank or duplicate category codes")
         categories = tuple(
             Category(
                 id=f"{source}:{code}",
@@ -295,28 +281,20 @@ class IWFMInputAdapter:
                 acreage_column=column,
                 code=code,
                 label=self.labels.get(f"{source}:{code}", default_labels[code]),
-                identity_basis="CCODE"
-                if source == "nonponded"
-                else "rootzone_4.11_slot",
+                identity_basis="CCODE" if source == "nonponded" else "rootzone_4.11_slot",
                 legacy_alias=self.legacy_aliases.get(f"{source}:{code}"),
             )
             for column, code in enumerate(codes, 1)
         )
-        area_path = self._path(
-            component.file_paths.get("land_use_area"), f"{source} acreage"
-        )
+        area_path = self._path(component.file_paths.get("land_use_area"), f"{source} acreage")
         with strict_mode(True):
             area = rootzone.read_land_use_area(
                 area_path, columns=[category.id for category in categories]
             )
         if area.dss_file:
-            raise InputValidationError(
-                f"{area_path}: DSS-based acreage input is unsupported"
-            )
+            raise InputValidationError(f"{area_path}: DSS-based acreage input is unsupported")
         if area.repeat_freq != 0:
-            raise InputValidationError(
-                f"{area_path}: recurring acreage timelines are unsupported"
-            )
+            raise InputValidationError(f"{area_path}: recurring acreage timelines are unsupported")
         factor = float(area.factor)
         if factor == 0:
             raise InputValidationError(
@@ -332,13 +310,9 @@ class IWFMInputAdapter:
         endpoints = tuple(frame["date"].unique())
         ends = tuple(parse_iwfm_date(endpoint) for endpoint in endpoints)
         if any(later <= earlier for earlier, later in zip(ends, ends[1:])):
-            raise InputValidationError(
-                f"{area_path}: interval endpoints must strictly increase"
-            )
+            raise InputValidationError(f"{area_path}: interval endpoints must strictly increase")
         if ends[-1] <= self.coverage_start:
-            raise InputValidationError(
-                f"{area_path}: no coverage after the supplied start"
-            )
+            raise InputValidationError(f"{area_path}: no coverage after the supplied start")
         counts = frame.groupby("date")["element_id"].agg(["count", "nunique"])
         if (
             not frame["element_id"].isin(self.element_ids).all()
@@ -349,9 +323,7 @@ class IWFMInputAdapter:
             )
         values = frame[[category.id for category in categories]].to_numpy()
         if not np.isfinite(values).all() or (values < 0).any():
-            raise InputValidationError(
-                f"{area_path}: acreage must be finite and nonnegative"
-            )
+            raise InputValidationError(f"{area_path}: acreage must be finite and nonnegative")
         normalized_dates = frame["date"].map(dict(zip(endpoints, ends)))
         raw_values = frame.drop(columns=["date"]).assign(interval_end=normalized_dates)
         raw_values = raw_values.set_index(["interval_end", "element_id"]).sort_index()

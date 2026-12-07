@@ -48,14 +48,10 @@ class BuildTests(unittest.TestCase):
         source = self.fixture.adapter().read_source("nonponded")
         with self.assertRaisesRegex(ValueError, "do not match C2VSimFG aliases"):
             store_source(self.connection, source, ["OR", "GR"], "2019-01-01")
-        self.assertEqual(
-            self.connection.execute("SELECT COUNT(*) FROM areas").fetchone()[0], 0
-        )
+        self.assertEqual(self.connection.execute("SELECT COUNT(*) FROM areas").fetchone()[0], 0)
 
     def test_missing_coverage_metadata_is_actionable(self):
-        with self.assertRaisesRegex(
-            ValueError, "Supply --simulation-main or --coverage-start"
-        ):
+        with self.assertRaisesRegex(ValueError, "Supply --simulation-main or --coverage-start"):
             AdapterBuild(
                 SimpleNamespace(
                     rootzone_main=str(self.fixture.root),
@@ -114,9 +110,7 @@ class BuildTests(unittest.TestCase):
             "4\n3.2808\n1 500000 4400000\n2 500100 4400000\n3 500100 4400100\n4 500000 4400100\n",
             encoding="utf-8",
         )
-        elements.write_text(
-            "2\n1\nRegion / RNAME1\n1 1 2 3 0 1\n2 1 3 4 0 1\n", encoding="utf-8"
-        )
+        elements.write_text("2\n1\nRegion / RNAME1\n1 1 2 3 0 1\n2 1 3 4 0 1\n", encoding="utf-8")
         paths = {"nodes": nodes, "elements": elements}
         sources = {}
         for name, (stem, aliases) in expanded.SOURCES.items():
@@ -130,9 +124,7 @@ class BuildTests(unittest.TestCase):
             paths[name] = path
             sources[name] = SimpleNamespace(
                 source=name,
-                categories=[
-                    SimpleNamespace(legacy_alias=alias, id=alias) for alias in aliases
-                ],
+                categories=[SimpleNamespace(legacy_alias=alias, id=alias) for alias in aliases],
                 interval_ends=(datetime(2019, 10, 1),),
                 component_path=path,
                 area_path=path,
@@ -145,10 +137,8 @@ class BuildTests(unittest.TestCase):
                 ),
             )
         prepared = SimpleNamespace(paths=paths, metadata={"name": "iwfm-io"})
-        prepared.parse_area = (
-            lambda connection, name, minimum, valid, aliases: store_source(
-                connection, sources[name], aliases, minimum
-            )
+        prepared.parse_area = lambda connection, name, minimum, valid, aliases: store_source(
+            connection, sources[name], aliases, minimum
         )
         for backend in [expanded, naip]:
             legacy_path = self.fixture.directory / (backend.__name__ + "-legacy")
@@ -175,9 +165,7 @@ class BuildTests(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             with patch("iwfm_build.AdapterBuild", return_value=prepared):
-                backend.build(
-                    SimpleNamespace(output=str(adapter_path), reader="iwfm-io", **base)
-                )
+                backend.build(SimpleNamespace(output=str(adapter_path), reader="iwfm-io", **base))
             first = json.loads((legacy_path / "manifest.json").read_text())
             second = json.loads((adapter_path / "manifest.json").read_text())
             second.pop("input_reader")
@@ -211,9 +199,7 @@ class BuildTests(unittest.TestCase):
             "2025-04-01",
         )
         for name in ["urban", "native", "nonponded"]:
-            self.assertIsNone(
-                viewer.period_end_for_day(manifest["dates"][name], "2024-10-01")
-            )
+            self.assertIsNone(viewer.period_end_for_day(manifest["dates"][name], "2024-10-01"))
 
     def test_verified_bdt_and_explicit_coverage_start(self):
         directory = self.fixture.directory
@@ -248,9 +234,7 @@ class BuildTests(unittest.TestCase):
         )
         prepared = AdapterBuild(args)
         self.assertEqual(prepared.adapter.coverage_start, datetime(2018, 10, 1))
-        self.assertIn(
-            "BDT=09/30/2018_24:00", prepared.metadata["coverage_start_evidence"]
-        )
+        self.assertIn("BDT=09/30/2018_24:00", prepared.metadata["coverage_start_evidence"])
         args.simulation_main = None
         args.coverage_start = "2018-10-01"
         self.assertEqual(

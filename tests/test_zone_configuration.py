@@ -48,9 +48,7 @@ class ZoneDefinitionTests(unittest.TestCase):
             self.parse("1 / ZEXTENT\n-99 Unassigned\n1 -99\n")
 
     def test_repeated_assignment_is_rejected_even_for_same_zone(self):
-        with self.assertRaisesRegex(
-            ValueError, r"row 4: element 1 is assigned more than once"
-        ):
+        with self.assertRaisesRegex(ValueError, r"row 4: element 1 is assigned more than once"):
             self.parse("1\n1 County A\n1 1\n1 1\n")
 
     def test_unknown_element_is_rejected_with_row(self):
@@ -62,17 +60,13 @@ class ZoneDefinitionTests(unittest.TestCase):
             self.parse("1\n1 County A\n1 1\n2 2\n")
 
     def test_malformed_horizontal_assignment_is_not_skipped(self):
-        with self.assertRaisesRegex(
-            ValueError, r"row 4: malformed horizontal assignment"
-        ):
+        with self.assertRaisesRegex(ValueError, r"row 4: malformed horizontal assignment"):
             self.parse("1\n1 County A\n1 1\n2 1 extra\n")
 
     def test_empty_and_only_unassigned_definitions_are_rejected(self):
         for definition in ["1 / ZEXTENT\n", "1 / ZEXTENT\n1 -99\n"]:
             with self.subTest(definition=definition):
-                with self.assertRaisesRegex(
-                    ValueError, "no numbered zones or element assignments"
-                ):
+                with self.assertRaisesRegex(ValueError, "no numbered zones or element assignments"):
                     self.parse(definition)
 
     def test_layer_specific_definition_requires_horizontal_replacement(self):
@@ -106,9 +100,7 @@ class ZonePresentationTests(unittest.TestCase):
 
     def test_unknown_zone_name_id_is_rejected_when_definition_exists(self):
         with self.assertRaisesRegex(ValueError, "not declared or assigned.*2"):
-            resolve_zone_configuration(
-                {"names": {"2": "Not in this file"}}, zone_ids={1}
-            )
+            resolve_zone_configuration({"names": {"2": "Not in this file"}}, zone_ids={1})
 
     def test_zone_settings_types_ids_and_display_text_are_validated(self):
         invalid = [
@@ -159,9 +151,7 @@ class LegacyZoneCompatibilityTests(unittest.TestCase):
             zone_labels={1: "5-021.64"},
             zone_definition=Path("County_ZoneDef.DAT"),
         )
-        self.assertEqual(
-            (other["zones"]["singular"], other["zones"]["plural"]), ("Zone", "Zones")
-        )
+        self.assertEqual((other["zones"]["singular"], other["zones"]["plural"]), ("Zone", "Zones"))
         self.assertEqual(other["zones"]["names"]["1"], "5-021.64")
 
     def test_bulletin118_names_are_limited_to_verified_c2_definition(self):
@@ -177,9 +167,7 @@ class LegacyZoneCompatibilityTests(unittest.TestCase):
         }
         reconcile_dates(legacy)
         self.assertEqual(legacy["zone_display"]["singular"], "Subbasin")
-        self.assertEqual(
-            legacy["zone_display"]["names"]["37"], "North American (5-021.64)"
-        )
+        self.assertEqual(legacy["zone_display"]["names"]["37"], "North American (5-021.64)")
         self.assertEqual(legacy["zone_display"]["names"]["46"], "Suisun Bay")
         self.assertEqual(zone_display_name(legacy, 37), "North American (5-021.64)")
 
@@ -195,9 +183,7 @@ class LegacyZoneCompatibilityTests(unittest.TestCase):
         configured = {
             "sources": {"subbasins": {"file": "C2VSimFG_ZBudget_GWSubbasins.DAT"}},
             "subbasins": {"37": "5-021.64"},
-            "model_configuration": {
-                "zones": {"singular": "County", "names": {"37": "County A"}}
-            },
+            "model_configuration": {"zones": {"singular": "County", "names": {"37": "County A"}}},
         }
         apply_legacy_zone_names(configured)
         self.assertNotIn("zone_display", configured)
@@ -223,8 +209,7 @@ class ZoneBuildTests(unittest.TestCase):
         self.inputs = self.directory / "flat"
         self.inputs.mkdir()
         (self.inputs / "Fixture_Nodes.dat").write_text(
-            "4\n3.2808\n1 500000 4400000\n2 500100 4400000\n"
-            "3 500100 4400100\n4 500000 4400100\n",
+            "4\n3.2808\n1 500000 4400000\n2 500100 4400000\n3 500100 4400100\n4 500000 4400100\n",
             encoding="utf-8",
         )
         (self.inputs / "Fixture_Elements.dat").write_text(
@@ -281,14 +266,10 @@ class ZoneBuildTests(unittest.TestCase):
         }
         first = self.directory / "zone-first"
         manifest = self.build(first, config)
-        self.assertEqual(
-            manifest["model_configuration"]["zones"]["names"]["1"], "Colusa County"
-        )
+        self.assertEqual(manifest["model_configuration"]["zones"]["names"]["1"], "Colusa County")
         with sqlite3.connect(first / "landuse.sqlite") as connection:
             self.assertEqual(
-                connection.execute(
-                    "SELECT id,subbasin FROM elements ORDER BY id"
-                ).fetchall(),
+                connection.execute("SELECT id,subbasin FROM elements ORDER BY id").fetchall(),
                 [(1, 1), (2, 2)],
             )
             self.assertEqual(
@@ -337,9 +318,7 @@ class ZoneBuildTests(unittest.TestCase):
         output = self.directory / "zone-summed-crops"
         self.build(output, config)
         element_crops = (
-            self.fixture.adapter()
-            .read_source("nonponded")
-            .values_at(datetime(2019, 7, 1))
+            self.fixture.adapter().read_source("nonponded").values_at(datetime(2019, 7, 1))
         )
         expected = tuple(element_crops.loc[[1, 2]].sum(axis=0))
         with sqlite3.connect(output / "landuse.sqlite") as connection:
@@ -380,9 +359,7 @@ class ZoneBuildTests(unittest.TestCase):
             )
 
     def test_unassigned_elements_remain_in_element_and_subregion_data(self):
-        self.zone_file.write_text(
-            "1 / ZEXTENT\n1 File County A\n1 1\n", encoding="utf-8"
-        )
+        self.zone_file.write_text("1 / ZEXTENT\n1 File County A\n1 1\n", encoding="utf-8")
         config = {
             "version": 1,
             "categories": {},

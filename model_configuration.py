@@ -6,9 +6,7 @@ import re
 from pathlib import Path
 
 LEGACY_ZONE_NAMES = json.loads(
-    (Path(__file__).resolve().with_name("subbasin_names.json")).read_text(
-        encoding="utf-8"
-    )
+    (Path(__file__).resolve().with_name("subbasin_names.json")).read_text(encoding="utf-8")
 )
 
 
@@ -68,9 +66,7 @@ def resolve_zone_configuration(
         raise ValueError("zones must be an object")
     if set(definition) - {"singular", "plural", "names"}:
         raise ValueError("zones: only singular, plural, and names are supported")
-    singular = _label(
-        definition.get("singular", default_singular), "zones.singular"
-    ).strip()
+    singular = _label(definition.get("singular", default_singular), "zones.singular").strip()
     plural = _label(definition.get("plural", default_plural), "zones.plural").strip()
     supplied = definition.get("names", {})
     if not isinstance(supplied, dict):
@@ -78,14 +74,10 @@ def resolve_zone_configuration(
     configured = {}
     for key, value in supplied.items():
         if not isinstance(key, str) or not re.fullmatch(r"-?(?:0|[1-9]\d*)", key):
-            raise ValueError(
-                f"zones.names key {key!r} must be an integer ZoneBudget zone ID"
-            )
+            raise ValueError(f"zones.names key {key!r} must be an integer ZoneBudget zone ID")
         zone_id = int(key)
         if zone_id == -99:
-            raise ValueError(
-                "zones.names cannot configure reserved unassigned zone -99"
-            )
+            raise ValueError("zones.names cannot configure reserved unassigned zone -99")
         configured[key] = _label(value, f"zones.names[{key!r}]").strip()
     if zone_ids is None:
         names = configured
@@ -147,9 +139,7 @@ def legacy_c2_zone_settings(zone_definition, zone_labels):
         if int(zone_id) == -99 or not isinstance(label, str):
             continue
         names[str(zone_id)] = (
-            f"{LEGACY_ZONE_NAMES[label]} ({label})"
-            if label in LEGACY_ZONE_NAMES
-            else label
+            f"{LEGACY_ZONE_NAMES[label]} ({label})" if label in LEGACY_ZONE_NAMES else label
         )
     return {"singular": "Subbasin", "plural": "Subbasins", "names": names}
 
@@ -228,26 +218,19 @@ def resolve_configuration(
             or not members
             or any(not isinstance(member, str) for member in members)
         ):
-            raise ValueError(
-                f"{group_id}: members must be a nonempty list of category IDs"
-            )
+            raise ValueError(f"{group_id}: members must be a nonempty list of category IDs")
         if len(set(members)) != len(members) or set(members) - known:
-            raise ValueError(
-                f"{group_id}: duplicate or unknown category IDs in members: {members}"
-            )
+            raise ValueError(f"{group_id}: duplicate or unknown category IDs in members: {members}")
         toggle = definition.get("chart_toggle")
         if toggle is not None and (
-            toggle not in {"nonpondedgroup", "rice", "refuge", "native"}
-            or toggle in toggles
+            toggle not in {"nonpondedgroup", "rice", "refuge", "native"} or toggle in toggles
         ):
             raise ValueError(f"{group_id}: invalid or reused chart_toggle: {toggle!r}")
         if toggle:
             toggles.add(toggle)
         minimum = definition.get("minimum_members", 1)
         if type(minimum) is not int or not 1 <= minimum <= len(members):
-            raise ValueError(
-                f"{group_id}: minimum_members must be between 1 and the group size"
-            )
+            raise ValueError(f"{group_id}: minimum_members must be between 1 and the group size")
         partial = definition.get("partial_label")
         if partial is not None:
             partial = _label(partial, group_id)
@@ -396,9 +379,7 @@ def prepare_template(html):
     replacements[old] = new
     reference_visibility = "$('subbasinreference').hidden=mode()!=='subbasin';"
     if html.count(reference_visibility) != 2:
-        raise ValueError(
-            "Unsupported viewer template subbasin-reference visibility markers"
-        )
+        raise ValueError("Unsupported viewer template subbasin-reference visibility markers")
     html = html.replace(
         reference_visibility,
         "$('subbasinreference').hidden=mode()!=='subbasin'||!hasSubbasins();",

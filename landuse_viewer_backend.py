@@ -180,11 +180,7 @@ def lines(path):
 def noncomments(stream):
     for line in stream:
         s = line.strip()
-        if (
-            s
-            and not re.match(r"^[Cc](?:\s|[*-]|$)", s)
-            and not s.startswith(("#", "*"))
-        ):
+        if s and not re.match(r"^[Cc](?:\s|[*-]|$)", s) and not s.startswith(("#", "*")):
             yield s
 
 
@@ -216,8 +212,7 @@ def geometry(nodes_path, elements_path):
             area = (
                 abs(
                     sum(
-                        xy[i][0] * xy[(i + 1) % len(xy)][1]
-                        - xy[(i + 1) % len(xy)][0] * xy[i][1]
+                        xy[i][0] * xy[(i + 1) % len(xy)][1] - xy[(i + 1) % len(xy)][0] * xy[i][1]
                         for i in range(len(xy))
                     )
                 )
@@ -241,20 +236,14 @@ def subbasins(path, valid_ids):
     with lines(path) as stream:
         for row_number, raw in enumerate(stream, 1):
             line = raw.strip()
-            if (
-                not line
-                or re.match(r"^[Cc](?:\s|[*-]|$)", line)
-                or line.startswith(("#", "*"))
-            ):
+            if not line or re.match(r"^[Cc](?:\s|[*-]|$)", line) or line.startswith(("#", "*")):
                 continue
             fields = line.split("/", 1)[0].split()
             if not fields:
                 continue
             if not extent_seen:
                 if len(fields) != 1 or not re.fullmatch(r"-?\d+", fields[0]):
-                    raise ValueError(
-                        f"{path.name}: row {row_number}: expected the ZEXTENT integer"
-                    )
+                    raise ValueError(f"{path.name}: row {row_number}: expected the ZEXTENT integer")
                 extent_seen = True
                 extent = int(fields[0])
                 if extent == 0:
@@ -269,9 +258,7 @@ def subbasins(path, valid_ids):
                 continue
 
             first_is_integer = re.fullmatch(r"-?\d+", fields[0]) is not None
-            second_is_integer = (
-                len(fields) > 1 and re.fullmatch(r"-?\d+", fields[1]) is not None
-            )
+            second_is_integer = len(fields) > 1 and re.fullmatch(r"-?\d+", fields[1]) is not None
             if (
                 not reading_assignments
                 and first_is_integer
@@ -292,9 +279,7 @@ def subbasins(path, valid_ids):
                 continue
 
             reading_assignments = True
-            if len(fields) != 2 or any(
-                re.fullmatch(r"-?\d+", value) is None for value in fields
-            ):
+            if len(fields) != 2 or any(re.fullmatch(r"-?\d+", value) is None for value in fields):
                 raise ValueError(
                     f"{path.name}: row {row_number}: malformed horizontal assignment; expected IE ZONE (two integers). "
                     "Layer-specific assignments need a separate horizontal definition"
@@ -320,16 +305,12 @@ def subbasins(path, valid_ids):
 
     if not extent_seen:
         raise ValueError(f"{path.name}: missing ZEXTENT row")
-    zone_ids = set(declarations) | {
-        zone for zone in assignments.values() if zone != -99
-    }
+    zone_ids = set(declarations) | {zone for zone in assignments.values() if zone != -99}
     if not assignments or not zone_ids:
         raise ValueError(f"{path.name}: no numbered zones or element assignments")
     names = {zone_id: declarations.get(zone_id) for zone_id in zone_ids}
     names[-99] = "Unassigned (ZoneBudget -99)"
-    return names, {
-        element_id: assignments.get(element_id, -99) for element_id in valid_ids
-    }
+    return names, {element_id: assignments.get(element_id, -99) for element_id in valid_ids}
 
 
 def zone_display_name(manifest, zone_id):
@@ -339,11 +320,7 @@ def zone_display_name(manifest, zone_id):
     configured = model_configuration.get("zones")
     display = configured or manifest.get("zone_display") or {}
     if key == "-99":
-        return (
-            (display.get("names") or {}).get(key)
-            or file_label
-            or "Unassigned (ZoneBudget -99)"
-        )
+        return (display.get("names") or {}).get(key) or file_label or "Unassigned (ZoneBudget -99)"
     return (
         (display.get("names") or {}).get(key)
         or file_label
@@ -437,9 +414,7 @@ def parse_area(conn, source, path, min_date, valid_ids):
                 vals = [float(x) for x in v[1:]]
                 if not all(math.isfinite(x) for x in vals):
                     raise ValueError(f"{path.name}:{lineno}: nonfinite area")
-                pending.append(
-                    (source, last_date, eid, struct.pack("<" + "f" * len(vals), *vals))
-                )
+                pending.append((source, last_date, eid, struct.pack("<" + "f" * len(vals), *vals)))
                 if len(pending) >= 10000:
                     conn.executemany("INSERT INTO areas VALUES (?,?,?,?)", pending)
                     inserted += len(pending)
@@ -465,9 +440,7 @@ def aggregate_groups(conn, group, source_codes=None):
     conn.execute(
         f"CREATE TABLE {table}(source TEXT, effective TEXT, {group} INTEGER, vals BLOB, PRIMARY KEY(source,effective,{group})) WITHOUT ROWID"
     )
-    for source, codes in (
-        source_codes or {s: c for s, (_, c) in SOURCES.items()}
-    ).items():
+    for source, codes in (source_codes or {s: c for s, (_, c) in SOURCES.items()}).items():
         n = len(codes)
         fmt = "<" + "f" * n
         for (effective,) in conn.execute(
@@ -496,10 +469,7 @@ def aggregate_groups(conn, group, source_codes=None):
 def build(args, *, imagery):
     html = render_viewer(imagery=imagery)
     indir, out = Path(args.input), Path(args.output)
-    if (
-        getattr(args, "model_config", None)
-        and getattr(args, "reader", "legacy") != "iwfm-io"
-    ):
+    if getattr(args, "model_config", None) and getattr(args, "reader", "legacy") != "iwfm-io":
         raise ValueError("--model-config requires --reader iwfm-io")
     adapter_build = None
     if getattr(args, "reader", "legacy") == "iwfm-io":
@@ -525,9 +495,7 @@ def build(args, *, imagery):
         raise ValueError(
             f"Expected at most one ZoneBudget zone definition; found {[p.name for p in zones]}"
         )
-    zone_names, zone_by_element = (
-        subbasins(zones[0], {e[0] for e in elems}) if zones else ({}, {})
-    )
+    zone_names, zone_by_element = subbasins(zones[0], {e[0] for e in elems}) if zones else ({}, {})
     zone_ids = set(zone_names) - {-99} if zones else None
     zone_labels = (
         {zone_id: label for zone_id, label in zone_names.items() if zone_id != -99}
@@ -560,15 +528,11 @@ def build(args, *, imagery):
     )
     valid = {e[0] for e in elems}
     all_dates = {}
-    configured = (
-        adapter_build is not None and getattr(adapter_build, "config", None) is not None
-    )
+    configured = adapter_build is not None and getattr(adapter_build, "config", None) is not None
     for s in adapter_build.adapter.sources if configured else SOURCES:
         # Keep the preceding annual block, including March/September 1999.
         all_dates[s] = (
-            adapter_build.parse_area(
-                conn, s, f"{args.start_year - 1}-01-01", valid, SOURCES[s][1]
-            )
+            adapter_build.parse_area(conn, s, f"{args.start_year - 1}-01-01", valid, SOURCES[s][1])
             if adapter_build
             else parse_area(conn, s, paths[s], f"{args.start_year - 1}-01-01", valid)
         )
@@ -580,9 +544,7 @@ def build(args, *, imagery):
             if count != len(elems):
                 raise ValueError(f"{s} {d}: {count} rows, expected {len(elems)}")
         conn.commit()
-    codes = (
-        adapter_build.codes if configured else {s: c for s, (_, c) in SOURCES.items()}
-    )
+    codes = adapter_build.codes if configured else {s: c for s, (_, c) in SOURCES.items()}
     aggregate_groups(conn, "region", codes)
     if zones:
         aggregate_groups(conn, "subbasin", codes)
@@ -593,13 +555,10 @@ def build(args, *, imagery):
         "count": len(elems),
         "utm_zone": args.utm_zone,
         "map_crs": "EPSG:3857",
-        "sources": {
-            s: {"file": p.name, "sha256": hashfile(p)} for s, p in paths.items()
-        },
+        "sources": {s: {"file": p.name, "sha256": hashfile(p)} for s, p in paths.items()},
         "subbasins": zone_names,
         "dates": {
-            s: [d for d in ds if d >= f"{args.start_year - 1}-01-01"]
-            for s, ds in all_dates.items()
+            s: [d for d in ds if d >= f"{args.start_year - 1}-01-01"] for s, ds in all_dates.items()
         },
         "codes": {s: c for s, (_, c) in SOURCES.items()},
         "labels": LABELS,
@@ -692,8 +651,7 @@ def serve(args, *, imagery):
                         if mode == "subbasin" and not manifest["subbasins"]:
                             raise ValueError("No subbasin zone file in snapshot")
                         if not codes or any(
-                            c
-                            not in [c for cs in manifest["codes"].values() for c in cs]
+                            c not in [c for cs in manifest["codes"].values() for c in cs]
                             for c in codes
                         ):
                             raise ValueError("Unknown map category")
@@ -732,13 +690,10 @@ def serve(args, *, imagery):
                                 (s, d),
                             ):
                                 v = struct.unpack(fmt, blob)
-                                result[eid] = result.get(eid, 0) + sum(
-                                    v[i] for i in indices
-                                )
+                                result[eid] = result.get(eid, 0) + sum(v[i] for i in indices)
                         if pct:
                             result = {
-                                i: 100 * v / acres[i] if acres[i] else 0
-                                for i, v in result.items()
+                                i: 100 * v / acres[i] if acres[i] else 0 for i, v in result.items()
                             }
                         return self.send_json({"values": result, "effective": active})
                     if u.path == "/api/elements":
@@ -780,21 +735,13 @@ def serve(args, *, imagery):
                                 "periods": periods,
                             }
                         )
-                    if u.path.startswith(
-                        ("/api/element/", "/api/region/", "/api/subbasin/")
-                    ):
+                    if u.path.startswith(("/api/element/", "/api/region/", "/api/subbasin/")):
                         eid = int(u.path.rsplit("/", 1)[1])
                         year = int(q["year"][0])
                         active = chosen(year)
                         is_region = u.path.startswith("/api/region/")
                         is_subbasin = u.path.startswith("/api/subbasin/")
-                        field = (
-                            "subbasin"
-                            if is_subbasin
-                            else "region"
-                            if is_region
-                            else "id"
-                        )
+                        field = "subbasin" if is_subbasin else "region" if is_region else "id"
                         row = conn.execute(
                             f"SELECT MIN(region),SUM(acres),COUNT(*) FROM elements WHERE {field}=?",
                             (eid,),
@@ -804,10 +751,7 @@ def serve(args, *, imagery):
                         series = {}
                         for s in manifest["codes"]:
                             n = len(manifest["codes"][s])
-                            fmt = (
-                                "<"
-                                + ("f" if not (is_region or is_subbasin) else "d") * n
-                            )
+                            fmt = "<" + ("f" if not (is_region or is_subbasin) else "d") * n
                             table, key = (
                                 ("subbasin_areas", "subbasin")
                                 if is_subbasin
@@ -827,9 +771,7 @@ def serve(args, *, imagery):
                             {
                                 "id": eid,
                                 "region": f"Subregion {row[0]}",
-                                "name": zone_display_name(manifest, eid)
-                                if is_subbasin
-                                else None,
+                                "name": zone_display_name(manifest, eid) if is_subbasin else None,
                                 "acres": row[1],
                                 "count": row[2],
                                 "series": series,
@@ -957,9 +899,7 @@ def export_web(args, *, imagery):
     (out / "history" / "elements").mkdir(parents=True, exist_ok=True)
     db = source / "landuse.sqlite"
     conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
-    elements = list(
-        conn.execute("SELECT id,region,subbasin,acres,xy FROM elements ORDER BY id")
-    )
+    elements = list(conn.execute("SELECT id,region,subbasin,acres,xy FROM elements ORDER BY id"))
     ids = {eid: i for i, (eid, *_) in enumerate(elements)}
     geometry = [
         {"id": eid, "region": r, "subbasin": b, "acres": a, "xy": json.loads(xy)}
@@ -1011,9 +951,7 @@ def export_web(args, *, imagery):
             f"SELECT source,effective,{key},vals FROM {table} ORDER BY {key},source,effective"
         ):
             vals = struct.unpack("<" + "d" * len(manifest["codes"][source]), blob)
-            histories.setdefault(gid, {}).setdefault(source, []).append(
-                [effective, vals]
-            )
+            histories.setdefault(gid, {}).setdefault(source, []).append([effective, vals])
         with gzip.open(
             out / "history" / f"{mode}.json.gz", "wt", encoding="utf-8", compresslevel=6
         ) as f:
@@ -1078,9 +1016,7 @@ def main(*, imagery):
     s.add_argument("--port", type=int, default=8765)
     e = sub.add_parser("export-web")
     e.add_argument("--output", required=True, help="Built explorer snapshot")
-    e.add_argument(
-        "--web-output", required=True, help="Destination static site directory"
-    )
+    e.add_argument("--web-output", required=True, help="Destination static site directory")
     args = parser.parse_args()
     {
         "build": lambda value: build(value, imagery=imagery),
