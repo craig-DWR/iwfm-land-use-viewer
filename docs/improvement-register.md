@@ -47,7 +47,7 @@ adopting any of these conventions.
 | LU-02 | Dependency reproducibility, Ruff, and CI alignment | Medium–High | L3 / diversion Stage 4E | Closed, December 6, 2026 |
 | LU-03 | Shared presentation settings and design tokens | Medium–High | L4 / diversion Stage 5 | Open |
 | LU-04 | Repository and generated-artifact safeguards | High | L2 | Closed, December 6, 2026 |
-| LU-05 | IWFM package compatibility, public readers, and private API dependency review | High | L3 | Open |
+| LU-05 | IWFM package compatibility, public readers, and private API dependency review | High | L3 | Closed, December 7, 2026 |
 | LU-06 | Clean-environment and external-user acceptance | High before release | L5 | Open |
 | LU-07 | Shared development standards and repository instructions | High | L2 | Closed, December 6, 2026 |
 | LU-08 | Targeted technical correctness review | High | Early L3 | Closed, December 7, 2026 |
@@ -56,6 +56,8 @@ adopting any of these conventions.
 | LU-11 | JavaScript maintainability and automated browser verification | Medium–High | L2 baseline / L4 implementation | Open |
 | LU-12 | Interface, version metadata, charts, accessibility, and export alignment | Medium–High | L4 / diversion Stage 5 | Open |
 | LU-13 | Release, licensing, technical documentation, and maintenance practices | High before release | L5 | Open |
+
+**Status count:** 6 closed, 7 open.
 
 ### LU-01 — Controlled historical regression reference
 
@@ -185,37 +187,51 @@ adopting any of these conventions.
 
 ### LU-05 — IWFM package compatibility, public readers, and private API dependency review
 
-- **L3.3a decision:** Retain the independently verified `iwfm-io` 2.15.2
-  and the existing viewer input contract. Diversion findings suggest cases to
-  check, not confirmed land-use failures or a reason to adopt its reader version.
-- **L3.3b accepted:** The [adapter](../iwfm_input_adapter.py) uses the public
-  `IWFMFileReader` class export, and the runtime manifest records the installed
-  version checked by the unchanged exact-version guard. See
-  [reader compatibility](../CONTRIBUTING.md#reader-compatibility) for the
-  retained streaming token dependency, strict-mode boundaries, and
-  viewer-specific geometry and ZoneBudget safeguards.
-- **L3.3c candidate evaluated:** `iwfm-io` 2.18.0 installs with the existing
-  Python, Ruff, and 14-package runtime closure unchanged. The maintained suite
-  passes, the CI environment checker accepts the inventory, and `pip check`
-  is clean. The adapter candidate database is byte-identical to the LU-01
-  reference; the parsed manifest differs only at `input_reader.version`.
-  The candidate retains root-zone 4.11 and existing cross-file validation.
-  Reader additions for newer formats are not enabled. D-exponent node values
-  remain rejected in both 2.15.2 and 2.18.0, and ZoneBudget handling remains
-  viewer-specific.
-- **Recommendation (open):** Adopt 2.18.0 subject to independent review and
-  successful hosted CI verification. This aligns the primary reader version
-  with the diversion viewer where compatible, simplifies long-term
-  maintenance, and establishes the dependency baseline before further reader
-  consolidation. The candidate environment and controlled comparison are
-  recorded outside the repository. Retain the 2.15.2 environment and L3.3b
-  commit as rollback baselines; LU-05 remains open.
-- **Separate work:** Leave reader retirement to LU-09. Assess distinct project
-  and presentation schema versions, explicit input roles, working-directory
-  semantics for relative IWFM references, and portable source-file and
-  dependency identities in the broader architecture work. Keep portable
-  build/export provenance separate from the runtime manifest. Preserve
-  standalone export from an existing SQLite snapshot without original inputs.
+- **Resolution (Closed, December 7, 2026):** L3.3a assessed reader
+  compatibility and recommended retaining iwfm-io 2.15.2 until a controlled
+  candidate was justified. L3.3b adopted the public
+  `iwfm_io.IWFMFileReader` export and records the actual installed reader
+  version in the runtime manifest; its local commit is
+  `ad776023b577d8c27d0594a56516a485a0f63054`. L3.3c upgraded iwfm-io from
+  2.15.2 to 2.18.0 in commit
+  `5181b70cf42110ca129fd9eb235d3f9ba38eb3fa`, retaining the exact-version
+  guard and dynamically sourced manifest version.
+- **Dependency and test evidence:** The verified platform remains Windows x64
+  / CPython 3.13.13 with Ruff 0.14.3. Only iwfm-io changed among the 14 pinned
+  runtime packages; the other 13 pins and the existing dependency architecture
+  remain unchanged. The complete local maintained suite passed 97 tests with
+  no failures, errors, or skips. The CI environment checker, dependency
+  resolution, `pip check`, Ruff, and `git diff --check` passed.
+- **Hosted CI evidence:** GitHub Actions
+  [CI run #3](https://github.com/craig-DWR/iwfm-land-use-viewer/actions/runs/47882955229)
+  succeeded on `main` at L3.3c commit
+  `5181b70cf42110ca129fd9eb235d3f9ba38eb3fa`. The Windows 2025 `check` job
+  completed successfully; its log reports 97 tests, `OK`, and no skips.
+- **Controlled reference:** The adapter candidate reproduced the accepted
+  LU-01 SQLite database exactly: 219,484,160 bytes and SHA-256
+  `f49d467f33d514f743f611caf6ecc5911270da0afc5355d3ebdda36bc78e656c`.
+  The only parsed manifest difference was `input_reader.version` changing
+  from 2.15.2 to 2.18.0. All 14 frozen input identities were verified before
+  and after the build, and the accepted project and presentation
+  configurations were unchanged. The historical artifact inventory check
+  matched 16 of 17 entries; its README entry predates the current accepted
+  reference README. The inventory and reference archive were not modified.
+- **Compatibility qualifications:** Root-zone support remains restricted to
+  4.11. The private streaming token helpers remain in use. Viewer-specific
+  geometry, ZoneBudget, and cross-file validation remain necessary; strict
+  parsing does not establish every cross-file invariant. Using the public
+  reader class export does not establish that every class method is documented
+  as a stable public interface. Fortran D-exponent node coordinates remain
+  unsupported by the tested package reader. The upgrade is verified only for
+  the stated environment and tested inputs, not arbitrary IWFM models. The
+  2.15.2 environment and L3.3b implementation are retained as rollback
+  baselines.
+- **Work tracked elsewhere:** LU-09 assesses continued need for the legacy
+  processing path. Saved-project and path semantics remain under LU-03;
+  portable build/export provenance remains under LU-12; release compatibility
+  and distribution requirements remain under LU-13. Preserve standalone
+  export from an existing SQLite snapshot without requiring original IWFM
+  inputs. LU-04 remains closed.
 
 ### LU-06 — Clean-environment and external-user acceptance
 
@@ -290,9 +306,10 @@ adopting any of these conventions.
   whether either should change. The [legacy and opt-in commands](../README_landuse_regeneration.md#opt-in-reader-and-static-export)
   differ in accepted inputs, units, and configuration; synthetic storage
   parity is checked in [test_iwfm_build.py](../tests/test_iwfm_build.py).
-- **Dependencies and uncertainty:** Follow LU-01, LU-05, and LU-08, and
-  confirm actual supported user workflows. Usage of each path and the range
-  of models or snapshots that need it are unknown.
+- **Dependencies and uncertainty:** Use completed LU-01, LU-05, and LU-08 as
+  technical reference points, and confirm actual supported user workflows.
+  Usage of each path and the range of models or snapshots that need it are
+  unknown.
 - **Preliminary acceptance:** Document use cases, compatibility, and
   safeguards for both paths, then compare retention and consolidation
   options. Recommend a change only with supporting evidence and an
