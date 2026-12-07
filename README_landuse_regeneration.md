@@ -245,10 +245,10 @@ reference, `map.start_year`, explicit coordinates/units, imagery mode, and
 	Choose a new filename rather than overriding protection unintentionally.
 
 Project preflight validates the metadata it accepts, then the adapter validates
-full area records during the build. The supported reader is pinned to 2.15.2
-and root-zone 4.11; fractions (`FACT=0`), DSS, recurring timelines, other factors,
-formats, and projections are unsupported. Existing snapshots can still be
-exported without using this reader.
+full area records during the build. The candidate reader is pinned to 2.18.0
+and remains limited to root-zone 4.11; fractions (`FACT=0`), DSS, recurring
+timelines, other factors, formats, and projections are unsupported. Existing
+snapshots can still be exported without using this reader.
 
 ## Configurable ZoneBudget Zones
 

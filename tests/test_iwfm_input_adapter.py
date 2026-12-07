@@ -2,6 +2,7 @@ import tempfile
 import unittest
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 from iwfm_input_adapter import (
     C2VSIMFG_ALIASES,
@@ -12,6 +13,18 @@ from iwfm_input_adapter import (
 
 
 class AdapterTests(unittest.TestCase):
+    def test_rejects_unsupported_iwfm_io_version(self):
+        with patch("iwfm_input_adapter.version", return_value="2.18.1") as installed:
+            with self.assertRaisesRegex(InputValidationError, r"requires iwfm-io==2\.18\.0"):
+                IWFMInputAdapter(
+                    "unused.dat",
+                    working_directory=".",
+                    element_ids={1},
+                    unit_basis=UnitBasis("square_feet", "synthetic fixture declared square feet"),
+                    coverage_start=None,
+                )
+        installed.assert_called_once_with("iwfm-io")
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)

@@ -79,11 +79,13 @@ Missing coverage must remain distinct from a covered zero.
 
 ## Reader Compatibility
 
-The adapter requires the independently verified `iwfm-io` 2.15.2. The snapshot
-manifest's `input_reader.version` records the installed distribution version
-checked by the adapter. The input contract remains root-zone format 4.11 with
-inline, nonrecurring acreage on a verified square-foot model basis, `FACT=1`
-or `43560`, and no DSS. See the [regeneration guide](README_landuse_regeneration.md#project-settings-and-output-safety)
+The L3.3c candidate pins `iwfm-io` 2.18.0; LU-05 remains open pending
+independent review and hosted CI verification. The snapshot manifest's
+`input_reader.version` records the installed distribution version checked by
+the adapter. The input contract remains root-zone format 4.11 with inline,
+nonrecurring acreage on a verified square-foot model basis, `FACT=1` or
+`43560`, and no DSS. See the
+[regeneration guide](README_landuse_regeneration.md#project-settings-and-output-safety)
 for the supported settings.
 
 The adapter uses the public `iwfm_io.IWFMFileReader` export for supplemental
@@ -98,7 +100,7 @@ Simulation, preprocessor, and element reads in adapter setup use explicit
 `strict_mode(True)` contexts. So do the adapter's root-zone header and main,
 component, crop-code, and acreage reads. The direct node and component reads
 in project preflight use the ambient reader mode (strict by default in
-2.15.2). Date conversion and the streaming token checks are not controlled
+2.18.0). Date conversion and the streaming token checks are not controlled
 by strict mode. Strict parsing does not establish mesh membership, a verified
 unit basis, or the completeness of each acreage interval.
 
@@ -167,12 +169,11 @@ pip and, for the development setup, Ruff. In a reused environment,
 `pip check` checks dependency consistency, not inventory equality. Review
 `pip freeze --all` separately; previously installed packages can remain.
 
-Keep the iwfm-io 2.15.2 guard and pins unless a technical requirement
-justifies a reviewed upgrade. Evaluate any candidate in a separate clean
-environment: run `pip check`, rerun the tests, and build a candidate from the
-frozen reference into a new external directory. Compare it with the accepted
-snapshot and retain all accepted artifacts unchanged. Do not replace the
-constraints with a freeze from a mixed environment.
+For future reader changes, first establish a technical requirement and evaluate
+the candidate in a separate clean environment: run `pip check`, rerun the tests,
+and build from the frozen reference into a new external directory. Compare it
+with the accepted snapshot and retain all accepted artifacts unchanged. Do not
+replace the constraints with a freeze from a mixed environment.
 
 ## Continuous Integration
 

@@ -159,8 +159,8 @@ class IWFMInputAdapter:
         labels: Mapping[str, str] | None = None,
     ):
         self.reader_version = version("iwfm-io")
-        if self.reader_version != "2.15.2":
-            raise InputValidationError("This adapter requires iwfm-io==2.15.2")
+        if self.reader_version != "2.18.0":
+            raise InputValidationError("This adapter requires iwfm-io==2.18.0")
         self.rootzone_path = Path(rootzone_main).resolve()
         self.working_directory = Path(working_directory).resolve()
         self.element_ids = frozenset(element_ids)

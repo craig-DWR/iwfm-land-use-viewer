@@ -1,7 +1,7 @@
 # Tested runtime dependency closure for Windows x64 with CPython 3.13.13.
 # Apply with requirements.txt; see CONTRIBUTING.md. Do not replace these pins
 # with a freeze from an environment containing unrelated packages.
-iwfm-io==2.15.2
+iwfm-io==2.18.0
 numpy==2.5.4
 pandas==3.1.1
 h5py==3.16.0

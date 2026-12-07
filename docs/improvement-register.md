@@ -194,14 +194,22 @@ adopting any of these conventions.
   [reader compatibility](../CONTRIBUTING.md#reader-compatibility) for the
   retained streaming token dependency, strict-mode boundaries, and
   viewer-specific geometry and ZoneBudget safeguards.
-- **L3.3c owner-approved action (open):** Evaluate and adopt `iwfm-io` 2.18.0
-  only if compatibility and regression checks pass. The rationale is to align
-  the primary reader version with the diversion viewer where compatible,
-  simplify long-term maintenance, and establish the dependency baseline before
-  further reader consolidation. Compare in a separate candidate environment
-  and against the controlled LU-01 reference; retain the 2.15.2 environment
-  and L3.3b commit as rollback baselines. LU-05 remains open pending
-  independent review and successful hosted CI verification.
+- **L3.3c candidate evaluated:** `iwfm-io` 2.18.0 installs with the existing
+  Python, Ruff, and 14-package runtime closure unchanged. The maintained suite
+  passes, the CI environment checker accepts the inventory, and `pip check`
+  is clean. The adapter candidate database is byte-identical to the LU-01
+  reference; the parsed manifest differs only at `input_reader.version`.
+  The candidate retains root-zone 4.11 and existing cross-file validation.
+  Reader additions for newer formats are not enabled. D-exponent node values
+  remain rejected in both 2.15.2 and 2.18.0, and ZoneBudget handling remains
+  viewer-specific.
+- **Recommendation (open):** Adopt 2.18.0 subject to independent review and
+  successful hosted CI verification. This aligns the primary reader version
+  with the diversion viewer where compatible, simplifies long-term
+  maintenance, and establishes the dependency baseline before further reader
+  consolidation. The candidate environment and controlled comparison are
+  recorded outside the repository. Retain the 2.15.2 environment and L3.3b
+  commit as rollback baselines; LU-05 remains open.
 - **Separate work:** Leave reader retirement to LU-09. Assess distinct project
   and presentation schema versions, explicit input roles, working-directory
   semantics for relative IWFM references, and portable source-file and
