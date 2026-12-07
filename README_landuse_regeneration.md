@@ -18,11 +18,17 @@ comparisons in separate external folders, away from outputs that may be replaced
 - `subbasin_names.json` — DWR name data used only to preserve Bulletin 118 labels when opening older snapshots without configurable zone metadata; new C2VSimFG settings carry explicit zone names.
 - This README.
 
-Use Python 3.10 or newer. The original legacy build and snapshot-to-HTML export
-use the Python standard library. The opt-in iwfm-io reader and one-command
-project build need [requirements-adapter.txt](requirements-adapter.txt),
-installed in an isolated environment. On Windows, open PowerShell in this
-folder. If Python is installed as `py`, substitute `py -3` in Python commands.
+The original legacy build and snapshot-to-HTML export use the Python standard
+library. The opt-in iwfm-io reader and one-command project build need the
+constrained dependencies in [requirements.txt](requirements.txt) and
+[constraints.txt](constraints.txt), installed in an isolated environment.
+The retained [requirements-adapter.txt](requirements-adapter.txt) is a
+compatibility wrapper for existing install commands. Adapter dependencies have
+been verified only on Windows x64 with CPython 3.13.13; other Python versions
+and operating systems are unverified. See
+[CONTRIBUTING.md](CONTRIBUTING.md) for environment creation, installation,
+inventory checks, and dependency-upgrade procedure. On Windows, open
+PowerShell in this folder.
 
 ## Set External Paths
 

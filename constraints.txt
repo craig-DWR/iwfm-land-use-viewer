@@ -1,0 +1,17 @@
+# Tested runtime dependency closure for Windows x64 with CPython 3.13.13.
+# Apply with requirements.txt; see CONTRIBUTING.md. Do not replace these pins
+# with a freeze from an environment containing unrelated packages.
+iwfm-io==2.15.2
+numpy==2.5.4
+pandas==3.1.1
+h5py==3.16.0
+matplotlib==3.11.2
+pillow==13.0.0
+contourpy==1.4.0
+cycler==0.12.1
+fonttools==4.68.0
+kiwisolver==1.5.1
+packaging==26.3
+pyparsing==3.3.3
+python-dateutil==4.0.0
+tzdata==2026.6

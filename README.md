@@ -49,19 +49,23 @@ outputs so a rebuild cannot replace them.
 
 ### Set Up The Viewer Tools Once Per Windows Account
 
-If Python is not already installed, install Python 3.10 or newer. The commands
-below use your existing Python to create a dedicated environment for the viewer
-on this Windows account and install the packages it needs. This keeps those
-packages separate from your other modeling tools. Downloading the repository
-does not create this environment; run the setup once on each Windows account
-that will build viewers. The build command in
+The adapter dependencies have been verified only on Windows x64 with CPython
+3.13.13. Other Python versions and operating systems have not been verified;
+package metadata and Ruff's syntax target do not establish compatibility. The
+commands below use that Python installation to create a dedicated environment
+for the viewer on this Windows account. This keeps the packages separate from
+your other modeling tools. Downloading the repository does not create this
+environment; run the setup once on each Windows account that will build
+viewers. The build command in
 [C. Build and open the viewer](#c-build-and-open-the-viewer) uses the Python
 executable created here. Reuse the same environment for later rebuilds and for
 other models.
 
 For a different IWFM model, read the [compatibility checklist](#a-different-iwfm-model)
 before installing. Both supplied-settings and example-settings paths use this
-same setup. You do not need to activate the environment.
+same setup. Before creating the environment, confirm `python -VV` reports
+CPython 3.13.13 x64 (or use `py -3.13 -VV` if using the Python launcher). You
+do not need to activate the environment.
 
 Open PowerShell from the Windows Start menu. Replace `PATH_TO_VIEWER_REPOSITORY`
 with the full path to the extracted folder containing this README and
@@ -70,15 +74,34 @@ with the full path to the extracted folder containing this README and
 ```powershell
 Set-Location 'PATH_TO_VIEWER_REPOSITORY'
 $Environment = Join-Path $env:LOCALAPPDATA 'IWFM-Land-Use-Viewer/python-env'
+python -VV
 python -m venv $Environment
-& (Join-Path $Environment 'Scripts/python.exe') -m pip install -r .\requirements-adapter.txt
+$Python = Join-Path $Environment 'Scripts/python.exe'
+& $Python -VV
+& $Python -m pip --version
+& $Python -m pip install -r .\requirements-adapter.txt
+& $Python -m pip check
+& $Python -m pip freeze --all
 ```
 
+If this environment already exists and you want to reuse it, skip
+`python -m venv $Environment`. Previously installed packages can remain.
+For a clean inventory check, follow the fresh-environment instructions in
+[CONTRIBUTING.md](CONTRIBUTING.md#install-and-run-tests).
+
 If Python is installed as `py` rather than `python`, use
-`py -3 -m venv $Environment`
-on one line for the creation step. Package installation needs
-internet access. No PowerShell execution-policy change or editor extension is needed.
-The shared build command below finds this environment in a new window.
+`py -3.13 -m venv $Environment` for the creation step, after confirming it
+selects CPython 3.13.13 x64. Package installation needs internet access. No
+PowerShell execution-policy change or editor extension is needed. The shared
+build command below finds this environment in a new window.
+
+The adapter installation uses [requirements.txt](requirements.txt) for direct
+runtime dependencies and [constraints.txt](constraints.txt) for the tested
+runtime versions and transitive closure. The retained
+[requirements-adapter.txt](requirements-adapter.txt) is a compatibility
+wrapper for existing setup commands. Development tools are in
+[requirements-dev.txt](requirements-dev.txt); see
+[CONTRIBUTING.md](CONTRIBUTING.md) to install them with the same constraints.
 
 When you edit the paths in project.json, use this Windows path format:
 **Inside `project.json`, use forward slashes for Windows paths, such as `C:/Model Work/SVSim`. Keep the quotes around the path.**

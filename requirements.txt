@@ -1,0 +1,5 @@
+# Direct runtime dependencies. Install with constraints.txt for the verified
+# dependency versions; see CONTRIBUTING.md.
+iwfm-io==2.15.2
+numpy
+pandas

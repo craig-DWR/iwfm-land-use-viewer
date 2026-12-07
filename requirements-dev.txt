@@ -1,1 +1,2 @@
+# Development-only tools; may be installed alone for formatting.
 ruff==0.14.3

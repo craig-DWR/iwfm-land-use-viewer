@@ -79,14 +79,34 @@ Missing coverage must remain distinct from a covered zero.
 
 ## Install And Run Tests
 
-From PowerShell in the repository root, use Python 3.10 or newer:
+The adapter dependencies have been verified only on Windows x64 with CPython
+3.13.13. Other Python versions and operating systems are unverified. Ruff's
+`py310` target is a formatting/parser setting, not a supported-runtime claim.
+From PowerShell in the repository root, choose a new external environment
+path for a clean installation:
 
 ```powershell
 $Environment = Join-Path $env:LOCALAPPDATA 'IWFM-Land-Use-Viewer/python-env'
+python -VV
+if (Test-Path -LiteralPath $Environment) {
+    throw 'Choose an unused environment path for a clean installation.'
+}
 python -m venv $Environment
+```
+
+To reuse an environment, set `$Environment` to its existing path and skip the
+creation step. For either path, use that environment's Python to install and
+verify the development setup:
+
+```powershell
 $Python = Join-Path $Environment 'Scripts/python.exe'
-& $Python -m pip install -r .\requirements-adapter.txt
+& $Python -VV
+& $Python -m pip --version
+& $Python -m pip install -r .\requirements.txt -r .\requirements-dev.txt -c .\constraints.txt
+& $Python -m pip check
+& $Python -m pip freeze --all
 & $Python -B -m unittest discover -s tests -v
+& $Python -m ruff format --check .
 ```
 
 The repository tests generate small temporary fixtures and require no local
@@ -94,6 +114,33 @@ model deck or comparison reports. Keep iwfm-io pinned: the adapter uses private
 parsing primitives to provide clear errors before known malformed-code failures.
 Real decks and external tile loading are separate checks; report the inputs,
 settings, coverage, precision differences, and what was not verified.
+
+`requirements.txt` lists direct runtime dependencies; `constraints.txt` pins
+the tested runtime dependency closure. `requirements-dev.txt` contains Ruff
+only. `requirements-adapter.txt` remains a compatibility wrapper for existing
+commands and applies the same runtime constraints. The original legacy reader,
+server, and snapshot exporter use only the Python standard library.
+
+For a runtime-only setup, establish `$Python` as above and use these commands
+instead of installing the development requirements:
+
+```powershell
+& $Python -m pip install -r .\requirements.txt -c .\constraints.txt
+& $Python -m pip check
+& $Python -m pip freeze --all
+```
+
+In a fresh environment, the inventory should match `constraints.txt` plus
+pip and, for the development setup, Ruff. In a reused environment,
+`pip check` checks dependency consistency, not inventory equality. Review
+`pip freeze --all` separately; previously installed packages can remain.
+
+Dependency changes require a reviewed upgrade: preserve the iwfm-io 2.15.2
+guard until LU-05, resolve in a new environment, run `pip check`, rerun the
+tests, and build a candidate from the frozen reference into a new external
+directory. Compare it with the accepted snapshot and retain all accepted
+artifacts unchanged. Do not replace the constraints with a freeze from a
+mixed environment.
 
 ## Review A Change
 
@@ -124,8 +171,8 @@ Format Python source and tests, or check without editing files:
 ```
 
 [pyproject.toml](pyproject.toml) limits discovery to Python files and sets the
-supported Python floor. [requirements-dev.txt](requirements-dev.txt) pins the
-same Ruff version used by the pull-request formatting workflow. HTML,
+syntax target Ruff assumes. [requirements-dev.txt](requirements-dev.txt) pins
+the same Ruff version used by the pull-request formatting workflow. HTML,
 JavaScript, JSON, and generated outputs are not formatting targets. Embedded
 HTML/JavaScript strings must remain identical; do not enable docstring-code
 formatting or apply lint autofixes as part of a formatting change.

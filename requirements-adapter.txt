@@ -1,1 +1,3 @@
-iwfm-io==2.15.2
+# Compatibility wrapper for existing adapter installation commands.
+-r requirements.txt
+-c constraints.txt
