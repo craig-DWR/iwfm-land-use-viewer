@@ -5,7 +5,9 @@ import re
 import shutil
 import subprocess
 import sys
+from importlib.metadata import version
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from build_viewer import ProjectError, load_project
@@ -205,6 +207,33 @@ class ProjectTests(unittest.TestCase):
         build_project(project)
         self.assertTrue((project.snapshot_directory / "landuse.sqlite").is_file())
         self.assertTrue(project.output_html.is_file())
+        manifest = json.loads(
+            (project.snapshot_directory / "manifest.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(manifest["input_reader"]["name"], "iwfm-io")
+        self.assertEqual(manifest["input_reader"]["version"], version("iwfm-io"))
+
+    def test_build_metadata_uses_the_adapter_reported_version(self):
+        from iwfm_build import AdapterBuild
+        from iwfm_input_adapter import UnitBasis
+
+        self.prepare_deck()
+        project = self.load()
+        args = SimpleNamespace(
+            rootzone_main=project.rootzone_main,
+            preprocessor_main=project.preprocessor_main,
+            simulation_main=project.simulation_main,
+            coverage_start=project.coverage_start,
+            start_year=project.start_year,
+            model_config=project.presentation_config,
+        )
+        adapter = SimpleNamespace(
+            reader_version="2.99.0",
+            unit_basis=UnitBasis("square_feet", "synthetic fixture declared square feet"),
+        )
+        with patch("iwfm_input_adapter.IWFMInputAdapter", return_value=adapter):
+            prepared = AdapterBuild(args)
+        self.assertEqual(prepared.metadata["version"], "2.99.0")
 
     def test_collinear_geometry_cannot_reach_snapshot_or_viewer(self):
         self.prepare_deck()

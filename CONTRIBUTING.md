@@ -77,6 +77,38 @@ boundary; area endpoints alone do not establish it. July 1 is a common calendar
 query across source schedules, not an average or a resampling of chart history.
 Missing coverage must remain distinct from a covered zero.
 
+## Reader Compatibility
+
+The adapter requires the independently verified `iwfm-io` 2.15.2. The snapshot
+manifest's `input_reader.version` records the installed distribution version
+checked by the adapter. The input contract remains root-zone format 4.11 with
+inline, nonrecurring acreage on a verified square-foot model basis, `FACT=1`
+or `43560`, and no DSS. See the [regeneration guide](README_landuse_regeneration.md#project-settings-and-output-safety)
+for the supported settings.
+
+The adapter uses the public `iwfm_io.IWFMFileReader` export for supplemental
+header and crop-code checks. A public class export does not guarantee that
+every method it exposes is a documented stable interface. Project preflight
+still uses the private `iwfm_io._tokens` helpers to scan acreage headers and
+the final dated endpoint one line at a time. No equivalent public streaming
+API has been identified that preserves these checks without loading the full
+acreage table.
+
+Simulation, preprocessor, and element reads in adapter setup use explicit
+`strict_mode(True)` contexts. So do the adapter's root-zone header and main,
+component, crop-code, and acreage reads. The direct node and component reads
+in project preflight use the ambient reader mode (strict by default in
+2.15.2). Date conversion and the streaming token checks are not controlled
+by strict mode. Strict parsing does not establish mesh membership, a verified
+unit basis, or the completeness of each acreage interval.
+
+Shared geometry and ZoneBudget processing keep the legacy DAT and single-DAT
+ZIP build independent of the adapter. Geometry keeps the native-metre acreage
+denominator and rejects nonfinite coordinates and nonpositive or nonfinite
+areas. Zone validation checks horizontal assignments against the mesh,
+rejects undeclared IDs when a declaration table exists, and keeps `-99` for
+unassigned elements. Public file readers alone do not enforce those rules.
+
 ## Install And Run Tests
 
 The adapter dependencies have been verified only on Windows x64 with CPython
@@ -111,10 +143,9 @@ $Python = Join-Path $Environment 'Scripts/python.exe'
 ```
 
 The repository tests generate small temporary fixtures and require no local
-model deck or comparison reports. Keep iwfm-io pinned: the adapter uses private
-parsing primitives to provide clear errors before known malformed-code failures.
-Real decks and external tile loading are separate checks; report the inputs,
-settings, coverage, precision differences, and what was not verified.
+model deck or comparison reports. Real decks and external tile loading are
+separate checks; report the inputs, settings, coverage, precision differences,
+and what was not verified.
 
 `requirements.txt` lists direct runtime dependencies; `constraints.txt` pins
 the tested runtime dependency closure. `requirements-dev.txt` contains Ruff
@@ -136,12 +167,12 @@ pip and, for the development setup, Ruff. In a reused environment,
 `pip check` checks dependency consistency, not inventory equality. Review
 `pip freeze --all` separately; previously installed packages can remain.
 
-Dependency changes require a reviewed upgrade: preserve the iwfm-io 2.15.2
-guard until LU-05, resolve in a new environment, run `pip check`, rerun the
-tests, and build a candidate from the frozen reference into a new external
-directory. Compare it with the accepted snapshot and retain all accepted
-artifacts unchanged. Do not replace the constraints with a freeze from a
-mixed environment.
+Keep the iwfm-io 2.15.2 guard and pins unless a technical requirement
+justifies a reviewed upgrade. Evaluate any candidate in a separate clean
+environment: run `pip check`, rerun the tests, and build a candidate from the
+frozen reference into a new external directory. Compare it with the accepted
+snapshot and retain all accepted artifacts unchanged. Do not replace the
+constraints with a freeze from a mixed environment.
 
 ## Continuous Integration
 

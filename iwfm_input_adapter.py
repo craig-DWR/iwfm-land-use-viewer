@@ -10,8 +10,7 @@ from typing import Mapping
 
 import numpy as np
 import pandas as pd
-from iwfm_io import parse_iwfm_date, strict_mode
-from iwfm_io._parser import IWFMFileReader
+from iwfm_io import IWFMFileReader, parse_iwfm_date, strict_mode
 from iwfm_io.readers import preprocessor, rootzone
 
 
@@ -159,7 +158,8 @@ class IWFMInputAdapter:
         legacy_aliases: Mapping[str, str] | None = None,
         labels: Mapping[str, str] | None = None,
     ):
-        if version("iwfm-io") != "2.15.2":
+        self.reader_version = version("iwfm-io")
+        if self.reader_version != "2.15.2":
             raise InputValidationError("This adapter requires iwfm-io==2.15.2")
         self.rootzone_path = Path(rootzone_main).resolve()
         self.working_directory = Path(working_directory).resolve()

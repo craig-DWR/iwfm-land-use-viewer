@@ -185,26 +185,29 @@ adopting any of these conventions.
 
 ### LU-05 — IWFM package compatibility, public readers, and private API dependency review
 
-- **Objective and evidence:** Preserve validation while reducing reliance on
-  private APIs where justified. The [adapter](../iwfm_input_adapter.py)
-  enforces an exact `iwfm-io` pin and uses private parsing primitives for
-  supplemental format and category checks.
-- **Dependencies and uncertainty:** Use LU-01 and LU-08 as reference points
-  and coordinate version decisions with LU-02. Diversion findings on strict
-  mode, numeric notation, and zone validation suggest cases to check, not
-  confirmed land-use failures. Public API coverage is not yet established.
-- **Preliminary acceptance:** Prefer public `iwfm-io` APIs where technically
-  appropriate. Compare current and candidate readers and existing guards
-  using synthetic edge cases and the approved reference. Record actual
-  installed reader versions and portable input-hash provenance. Document
-  compatibility, retained workarounds, and actionable diagnostics before
-  recommending any reader or package change. Assess distinct project and
-  presentation schema versions, explicit input roles, working-directory
-  semantics for relative IWFM references, actual runtime reader/dependency
-  versions, and portable source-file identities. Keep portable build/export
-  provenance separate from the runtime manifest unless a reviewed requirement
-  demonstrates otherwise. Preserve standalone export from an existing SQLite
-  snapshot without requiring original IWFM inputs.
+- **L3.3a decision:** Retain the independently verified `iwfm-io` 2.15.2
+  and the existing viewer input contract. Diversion findings suggest cases to
+  check, not confirmed land-use failures or a reason to adopt its reader version.
+- **L3.3b accepted:** The [adapter](../iwfm_input_adapter.py) uses the public
+  `IWFMFileReader` class export, and the runtime manifest records the installed
+  version checked by the unchanged exact-version guard. See
+  [reader compatibility](../CONTRIBUTING.md#reader-compatibility) for the
+  retained streaming token dependency, strict-mode boundaries, and
+  viewer-specific geometry and ZoneBudget safeguards.
+- **L3.3c owner-approved action (open):** Evaluate and adopt `iwfm-io` 2.18.0
+  only if compatibility and regression checks pass. The rationale is to align
+  the primary reader version with the diversion viewer where compatible,
+  simplify long-term maintenance, and establish the dependency baseline before
+  further reader consolidation. Compare in a separate candidate environment
+  and against the controlled LU-01 reference; retain the 2.15.2 environment
+  and L3.3b commit as rollback baselines. LU-05 remains open pending
+  independent review and successful hosted CI verification.
+- **Separate work:** Leave reader retirement to LU-09. Assess distinct project
+  and presentation schema versions, explicit input roles, working-directory
+  semantics for relative IWFM references, and portable source-file and
+  dependency identities in the broader architecture work. Keep portable
+  build/export provenance separate from the runtime manifest. Preserve
+  standalone export from an existing SQLite snapshot without original inputs.
 
 ### LU-06 — Clean-environment and external-user acceptance
 

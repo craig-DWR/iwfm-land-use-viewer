@@ -156,7 +156,7 @@ class AdapterBuild:
             self.paths["simulation_main"] = Path(args.simulation_main)
         self.metadata = {
             "name": "iwfm-io",
-            "version": "2.15.2",
+            "version": self.adapter.reader_version,
             "coverage_start": start.isoformat(),
             "coverage_start_evidence": evidence,
             "unit_basis": self.adapter.unit_basis.model_area_unit,
