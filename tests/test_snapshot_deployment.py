@@ -1,0 +1,279 @@
+import base64
+import gzip
+import json
+import re
+import socket
+import sqlite3
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from contextlib import closing, contextmanager
+from pathlib import Path
+from urllib.error import URLError
+from urllib.request import urlopen
+
+
+ROOT = Path(__file__).resolve().parents[1]
+ENTRY_POINTS = (
+    "c2vsim_landuse_explorer_expanded.py",
+    "c2vsim_landuse_explorer_naip.py",
+)
+
+
+def make_snapshot(directory):
+    directory.mkdir()
+    dates = [f"{year}-10-01" for year in range(1989, 1994)]
+    manifest = {
+        "start_year": 1990,
+        "last_year": 1993,
+        "count": 2,
+        "utm_zone": 10,
+        "map_crs": "EPSG:3857",
+        "sources": {
+            "subbasins": {
+                "file": "C2VSimFG_ZBudget_GWSubbasins.DAT",
+                "sha256": "synthetic",
+            }
+        },
+        "subbasins": {"37": "5-021.64"},
+        "dates": {"urban": dates},
+        "codes": {"urban": ["U"]},
+        "labels": {"U": "Urban"},
+    }
+    (directory / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    with closing(sqlite3.connect(directory / "landuse.sqlite")) as connection:
+        connection.executescript(
+            "CREATE TABLE elements(id INTEGER PRIMARY KEY, region INTEGER, subbasin INTEGER, acres REAL, xy TEXT);"
+            "CREATE TABLE areas(source TEXT, effective TEXT, element INTEGER, vals BLOB, PRIMARY KEY(source,effective,element));"
+            "CREATE TABLE region_areas(source TEXT, effective TEXT, region INTEGER, vals BLOB, PRIMARY KEY(source,effective,region));"
+            "CREATE TABLE subbasin_areas(source TEXT, effective TEXT, subbasin INTEGER, vals BLOB, PRIMARY KEY(source,effective,subbasin));"
+        )
+        connection.executemany(
+            "INSERT INTO elements VALUES (?,?,?,?,?)",
+            [
+                (1, 1, 37, 10.0, "[[0,0],[1,0],[0,1]]"),
+                (2, 1, 37, 20.0, "[[1,0],[2,0],[1,1]]"),
+            ],
+        )
+        for index, effective in enumerate(dates):
+            values = (10.0 + index, 20.0 + index)
+            for element, value in enumerate(values, 1):
+                connection.execute(
+                    "INSERT INTO areas VALUES (?,?,?,?)",
+                    ("urban", effective, element, struct.pack("<f", value)),
+                )
+            total = struct.pack("<d", sum(values))
+            connection.execute(
+                "INSERT INTO region_areas VALUES (?,?,?,?)", ("urban", effective, 1, total)
+            )
+            connection.execute(
+                "INSERT INTO subbasin_areas VALUES (?,?,?,?)", ("urban", effective, 37, total)
+            )
+        connection.commit()
+    return manifest
+
+
+def unpack_json_gzip(path):
+    return json.loads(gzip.decompress(path.read_bytes()))
+
+
+@contextmanager
+def running_viewer(script, snapshot):
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    process = subprocess.Popen(
+        [
+            sys.executable,
+            "-S",
+            "-B",
+            str(ROOT / script),
+            "serve",
+            "--output",
+            str(snapshot),
+            "--port",
+            str(port),
+        ],
+        cwd=snapshot.parent,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    base = f"http://127.0.0.1:{port}"
+    try:
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            if process.poll() is not None:
+                raise AssertionError(f"Viewer server exited: {process.stderr.read()}")
+            try:
+                with urlopen(base + "/", timeout=0.25) as response:
+                    response.read()
+                break
+            except (OSError, URLError):
+                time.sleep(0.05)
+        else:
+            raise AssertionError("Viewer server did not start before the timeout")
+        yield base
+    finally:
+        if process.poll() is None:
+            process.terminate()
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=5)
+        if process.stderr:
+            process.stderr.close()
+
+
+class SnapshotDeploymentTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.directory = Path(temporary.name)
+        self.snapshot = self.directory / "snapshot"
+        self.manifest = make_snapshot(self.snapshot)
+
+    def run_standard_library(self, *arguments):
+        return subprocess.run(
+            [sys.executable, "-S", "-B", *map(str, arguments)],
+            cwd=self.directory,
+            capture_output=True,
+            text=True,
+        )
+
+    def test_existing_snapshot_serves_api_without_adapter_or_input_files(self):
+        self.assertEqual(
+            {path.name for path in self.snapshot.iterdir()},
+            {"manifest.json", "landuse.sqlite"},
+        )
+        for script, imagery in (
+            (ENTRY_POINTS[0], "current"),
+            (ENTRY_POINTS[1], "historical-naip"),
+        ):
+            with self.subTest(imagery=imagery), running_viewer(script, self.snapshot) as base:
+                with urlopen(base + "/", timeout=2) as response:
+                    html = response.read().decode("utf-8")
+                if imagery == "current":
+                    self.assertNotIn('id="imageryyear"', html)
+                else:
+                    self.assertIn('id="imageryyear"', html)
+                with urlopen(base + "/api/manifest", timeout=2) as response:
+                    manifest = json.load(response)
+                self.assertEqual(manifest["start_year"], 1990)
+                self.assertNotIn("model_configuration", manifest)
+                self.assertEqual(
+                    manifest["zone_display"]["names"]["37"], "North American (5-021.64)"
+                )
+                with urlopen(
+                    base + "/api/map?year=1990&mode=element&codes=U&percent=0", timeout=2
+                ) as response:
+                    mapped = json.load(response)
+                self.assertEqual(mapped["values"], {"1": 11.0, "2": 21.0})
+                self.assertEqual(mapped["effective"]["urban"], "1990-10-01")
+                with urlopen(base + "/api/elements?ids=1&year=1990", timeout=2) as response:
+                    detail = json.load(response)
+                self.assertEqual(
+                    [record["effective"] for record in detail["series"]["urban"]],
+                    self.manifest["dates"]["urban"],
+                )
+                self.assertEqual(detail["series"]["urban"][1]["values"], [11.0])
+
+    def test_standalone_and_static_exports_work_under_python_s_for_both_modes(self):
+        for script, imagery in (
+            (ENTRY_POINTS[0], "current"),
+            (ENTRY_POINTS[1], "historical-naip"),
+        ):
+            with self.subTest(imagery=imagery):
+                standalone = self.directory / f"{imagery}.html"
+                result = self.run_standard_library(
+                    ROOT / "export_landuse_standalone.py",
+                    "--data",
+                    self.snapshot,
+                    "--viewer",
+                    ROOT / script,
+                    "--html",
+                    standalone,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                html = standalone.read_text(encoding="utf-8")
+                if imagery == "current":
+                    self.assertNotIn('id="imageryyear"', html)
+                else:
+                    self.assertIn('id="imageryyear"', html)
+                embedded_manifest = json.loads(
+                    re.search(
+                        r'<script id="data-manifest" type="application/json">(.*?)</script>',
+                        html,
+                        re.S,
+                    ).group(1)
+                )
+                self.assertEqual(embedded_manifest["start_year"], 1990)
+                self.assertNotIn("model_configuration", embedded_manifest)
+                self.assertEqual(
+                    embedded_manifest["zone_display"]["names"]["37"],
+                    "North American (5-021.64)",
+                )
+                payload = re.search(
+                    r'<script id="data-urban-values" type="application/octet-stream">'
+                    r"(.*?)</script>",
+                    html,
+                    re.S,
+                ).group(1)
+                values = gzip.decompress(base64.b64decode(payload))
+                self.assertEqual(
+                    struct.unpack("<" + "f" * (len(values) // 4), values),
+                    (
+                        10.0,
+                        20.0,
+                        11.0,
+                        21.0,
+                        12.0,
+                        22.0,
+                        13.0,
+                        23.0,
+                        14.0,
+                        24.0,
+                    ),
+                )
+
+                static = self.directory / f"static-{imagery}"
+                result = self.run_standard_library(
+                    ROOT / script,
+                    "export-web",
+                    "--output",
+                    self.snapshot,
+                    "--web-output",
+                    static,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertTrue((static / "index.html").is_file())
+                site_readme = (static / "README.txt").read_text(encoding="utf-8")
+                self.assertIn("IWFM land use explorer", site_readme)
+                self.assertNotIn("C2VSimFG", site_readme)
+                self.assertTrue((static / "geometry.json").is_file())
+                self.assertTrue((static / "years" / "1990.bin.gz").is_file())
+                self.assertTrue((static / "history" / "elements" / "0000.json.gz").is_file())
+                self.assertTrue((static / "history" / "region.json.gz").is_file())
+                self.assertTrue((static / "history" / "subbasin.json.gz").is_file())
+                static_manifest = json.loads((static / "manifest.json").read_text(encoding="utf-8"))
+                self.assertEqual(static_manifest["start_year"], 1990)
+                self.assertNotIn("model_configuration", static_manifest)
+                self.assertEqual(
+                    struct.unpack(
+                        "<ff", gzip.decompress((static / "years" / "1990.bin.gz").read_bytes())
+                    ),
+                    (11.0, 21.0),
+                )
+                element_history = unpack_json_gzip(static / "history" / "elements" / "0000.json.gz")
+                self.assertEqual(
+                    [record[0] for record in element_history["1"]["urban"]],
+                    self.manifest["dates"]["urban"],
+                )
+
+
+if __name__ == "__main__":
+    unittest.main()

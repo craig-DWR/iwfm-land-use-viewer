@@ -48,7 +48,7 @@ land-use inputs when checking reader parity.
 | Project paths, preflight, output protection, temporary cleanup | [build_viewer.py](build_viewer.py): `load_project`, `preflight`, `build_project` |
 | Ordered categories, v4.11 validation, acreage conversion, missing coverage | [iwfm_input_adapter.py](iwfm_input_adapter.py): `IWFMInputAdapter`, `UnitBasis`, `LandUseSource` |
 | Adapter-to-snapshot wiring and stored precision | [iwfm_build.py](iwfm_build.py): `AdapterBuild`, `store_source` |
-| Legacy dates, July 1 selection, geometry, SQLite, ZoneBudget membership/aggregation, build, HTTP, and static export | [landuse_viewer_backend.py](landuse_viewer_backend.py): `datestamp`, `period_end_for_day`, `reconcile_dates`, `geometry`, `subbasins`, `build`, `serve`, `export_web` |
+| Coverage dates, July 1 selection, geometry, SQLite, ZoneBudget membership/aggregation, adapter build, HTTP, and static export | [landuse_viewer_backend.py](landuse_viewer_backend.py): `period_end_for_day`, `reconcile_dates`, `geometry`, `subbasins`, `build`, `serve`, `export_web` |
 | Current-imagery compatibility entry point and `HTML` value | [c2vsim_landuse_explorer_expanded.py](c2vsim_landuse_explorer_expanded.py) |
 | Historical-NAIP compatibility entry point and `HTML` value | [c2vsim_landuse_explorer_naip.py](c2vsim_landuse_explorer_naip.py) |
 | Shared map/chart/selection/CSV/PNG template | [viewer_assets/base.html](viewer_assets/base.html) |
@@ -81,10 +81,11 @@ Missing coverage must remain distinct from a covered zero.
 
 The project pins `iwfm-io` 2.18.0, adopted after independent review and
 passing hosted CI; LU-05 is closed. Retirement of the legacy input reader is
-approved but not yet implemented (LU-09). The snapshot manifest's
-`input_reader.version` records the installed distribution version checked by
-the adapter. The input contract remains root-zone format 4.11 with inline,
-nonrecurring acreage on a verified square-foot model basis, `FACT=1` or
+implemented in L3.4c; LU-09 remains open pending independent acceptance. The
+snapshot manifest's `input_reader.version` records the installed distribution
+version checked by the adapter. The input contract remains root-zone format
+4.11 with inline, nonrecurring acreage on a verified square-foot model basis,
+`FACT=1` or
 `43560`, and no DSS. See the
 [regeneration guide](README_landuse_regeneration.md#project-settings-and-output-safety)
 for the supported settings.
@@ -105,8 +106,8 @@ in project preflight use the ambient reader mode (strict by default in
 by strict mode. Strict parsing does not establish mesh membership, a verified
 unit basis, or the completeness of each acreage interval.
 
-Shared geometry and ZoneBudget processing keep the legacy DAT and single-DAT
-ZIP build independent of the adapter. Geometry keeps the native-metre acreage
+Geometry and ZoneBudget validation remain in the adapter build, outside the
+reader's strict parsing contract. Geometry keeps the native-metre acreage
 denominator and rejects nonfinite coordinates and nonpositive or nonfinite
 areas. Zone validation checks horizontal assignments against the mesh,
 rejects undeclared IDs when a declaration table exists, and keeps `-99` for
@@ -153,8 +154,9 @@ and what was not verified.
 `requirements.txt` lists direct runtime dependencies; `constraints.txt` pins
 the tested runtime dependency closure. `requirements-dev.txt` contains Ruff
 only. `requirements-adapter.txt` remains a compatibility wrapper for existing
-commands and applies the same runtime constraints. The original legacy reader,
-server, and snapshot exporter use only the Python standard library.
+commands and applies the same runtime constraints. Snapshot serving and
+standalone/static export use only the Python standard library; input processing
+requires the adapter dependencies.
 
 For a runtime-only setup, establish `$Python` as above and use these commands
 instead of installing the development requirements:

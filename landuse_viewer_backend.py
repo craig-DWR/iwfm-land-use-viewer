@@ -1,12 +1,9 @@
 #!/usr/bin/env python3
-"""Shared build, server, and export implementation for the IWFM land-use viewer.
+"""Shared adapter build, snapshot serving, and export for the IWFM land-use viewer.
 
-Build: python c2vsim_landuse_explorer_expanded.py build --input DIR --output DIR --start-year 2000
-Serve: python c2vsim_landuse_explorer_expanded.py serve --output DIR
-The input directory must contain Nodes, Elements, and the four *_Area files.
-An optional ZBudget zone-definition DAT adds subbasin aggregation.
-Inputs may be ZIP archives containing one DAT each. Legacy area files require
-C2VSimFG inline acreage (FACT=43560, NFQ=0, blank DSSFL).
+Build from an IWFM model with build_viewer.py --config or the explicit iwfm-io
+options on either compatibility entry point. Serve and export existing SQLite
+snapshots independently of the input reader.
 """
 
 import argparse
@@ -20,15 +17,12 @@ import sqlite3
 import struct
 import sys
 import zipfile
-from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date, timedelta
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
-
-SQUARE_FEET_PER_ACRE = 43560
 
 SOURCES = {
     "nonponded": (
@@ -90,21 +84,6 @@ LABELS = {
     "RV": "Riparian vegetation",
     "U": "Urban",
 }
-DATE_RE = re.compile(r"^(\d{2})/(\d{2})/(\d{4})_(\d{2}):(\d{2})$")
-
-
-def datestamp(s):
-    m = DATE_RE.match(s)
-    if not m:
-        raise ValueError(f"Invalid IWFM time: {s}")
-    mm, dd, yy, hh, minute = map(int, m.groups())
-    d = date(yy, mm, dd)
-    # IWFM 24:00 closes the named day and is stored as the next day's midnight.
-    if hh == 24 and minute == 0:
-        d += timedelta(days=1)
-    elif hh != 0 or minute != 0:
-        raise ValueError(f"Unsupported daily time: {s}")
-    return d.isoformat()
 
 
 def period_end_for_day(dates, day):
@@ -150,20 +129,6 @@ def input_periods(manifest, active):
             "raw": (date.fromisoformat(end) - timedelta(days=1)).isoformat() + " 24:00",
         }
     return periods
-
-
-def choose(directory, stem):
-    matches = [
-        p
-        for p in directory.iterdir()
-        if re.search(r"(^|_)" + re.escape(stem) + r"($|[.(])", p.stem, re.I)
-        and p.suffix.lower() in (".dat", ".zip")
-    ]
-    if len(matches) != 1:
-        raise ValueError(
-            f"Expected one {stem} DAT or ZIP in {directory}; found {[p.name for p in matches]}"
-        )
-    return matches[0]
 
 
 @contextmanager
@@ -241,7 +206,7 @@ def geometry(nodes_path, elements_path):
 
 
 def subbasins(path, valid_ids):
-    """Read a horizontal ZoneBudget definition; keep this legacy name as an alias."""
+    """Read a horizontal ZoneBudget definition for the existing subbasin API."""
     path = Path(path)
     declarations = {}
     assignments = {}
@@ -396,97 +361,6 @@ def utm_to_web_mercator(easting, northing, zone=10):
     return [a * lon, a * math.log(math.tan(math.pi / 4 + lat / 2))]
 
 
-def validate_legacy_area_header(path: Path, rows: Iterator[tuple[int, str]]) -> None:
-    """Check the four positional fields before reading inline C2VSimFG acreage."""
-    for field in ("FACT", "NSP", "NFQ", "DSSFL"):
-        record = next(rows, None)
-        if record is None:
-            raise ValueError(f"{path.name}: missing legacy area header field {field}")
-        lineno, row = record
-        location = f"{path.name}:{lineno}"
-        if DATE_RE.match(row.split()[0]):
-            raise ValueError(f"{location}: missing legacy area header field {field} before data")
-        if field == "DSSFL":
-            # A slash marks a blank entry; a slash inside a file path is not a blank entry.
-            if not re.match(r"^/(?:\s|DSSFL(?=\s|$)|$)", row, re.I):
-                raise ValueError(
-                    f"{location}: DSS inputs are unsupported; leave DSSFL blank as '/ DSSFL', "
-                    f"got {row!r}"
-                )
-            continue
-        value = row.partition("/")[0].strip()
-        try:
-            number = float(value.upper().replace("D", "E")) if field == "FACT" else int(value)
-        except ValueError as error:
-            raise ValueError(
-                f"{location}: malformed legacy area header {field}: {value!r}"
-            ) from error
-        if field == "FACT" and number != SQUARE_FEET_PER_ACRE:
-            raise ValueError(
-                f"{location}: legacy C2VSimFG acreage requires FACT={SQUARE_FEET_PER_ACRE}, "
-                f"got {value!r}. Element-area fractions are unsupported. "
-                "Use the iwfm-io adapter for supported FACT=1 square-foot inputs."
-            )
-        if field == "NFQ" and number != 0:
-            raise ValueError(
-                f"{location}: legacy acreage requires NFQ=0 (no repetition), got {value!r}"
-            )
-
-
-def parse_area(conn, source, path, min_date, valid_ids):
-    codes = SOURCES[source][1]
-    inserted = 0
-    dates = []
-    last_date = None
-    count = 0
-    pending = []
-    with lines(path) as stream:
-        rows = numbered_input_rows(stream)
-        validate_legacy_area_header(path, rows)
-        for lineno, row in rows:
-            v = row.split()
-            if DATE_RE.match(v[0]):
-                last_date = datestamp(v.pop(0))
-                dates.append(last_date)
-                count = 0
-            if last_date is None:
-                raise ValueError(f"{path.name}:{lineno}: expected a dated row after DSSFL")
-            if len(v) != len(codes) + 1:
-                raise ValueError(
-                    f"{path.name}:{lineno}: expected element plus {len(codes)} areas, got {len(v)} fields"
-                )
-            eid = int(v[0])
-            count += 1
-            if eid not in valid_ids:
-                raise ValueError(f"{path.name}:{lineno}: unknown element {eid}")
-            if last_date >= min_date:
-                vals = [float(x) for x in v[1:]]
-                for code, value in zip(codes, vals):
-                    if not math.isfinite(value) or value < 0:
-                        raise ValueError(
-                            f"{path.name}:{lineno}: element {eid}, category {code}: "
-                            f"acreage must be finite and nonnegative, got {value}"
-                        )
-                pending.append((source, last_date, eid, struct.pack("<" + "f" * len(vals), *vals)))
-                if len(pending) >= 10000:
-                    conn.executemany("INSERT INTO areas VALUES (?,?,?,?)", pending)
-                    inserted += len(pending)
-                    pending.clear()
-        if pending:
-            conn.executemany("INSERT INTO areas VALUES (?,?,?,?)", pending)
-            inserted += len(pending)
-    if not dates or len(dates) != len(set(dates)):
-        raise ValueError(f"{path.name}: missing or duplicate dates")
-    if dates != sorted(dates):
-        raise ValueError(f"{path.name}: dates must increase")
-    # Retain the prior annual endpoint to describe the initial interval.
-    print(
-        f"{source}: {len(dates)} update dates, {inserted:,} element records retained",
-        flush=True,
-    )
-    return dates
-
-
 def aggregate_groups(conn, group, source_codes=None):
     """Sum each source/date/category across member elements once per build."""
     table = "region_areas" if group == "region" else "subbasin_areas"
@@ -520,22 +394,14 @@ def aggregate_groups(conn, group, source_codes=None):
 
 
 def build(args, *, imagery):
+    from iwfm_build import AdapterBuild, validate_build_options
+
+    validate_build_options(args)
+    adapter_build = AdapterBuild(args)
     html = render_viewer(imagery=imagery)
     indir, out = Path(args.input), Path(args.output)
-    if getattr(args, "model_config", None) and getattr(args, "reader", "legacy") != "iwfm-io":
-        raise ValueError("--model-config requires --reader iwfm-io")
-    adapter_build = None
-    if getattr(args, "reader", "legacy") == "iwfm-io":
-        from iwfm_build import AdapterBuild
-
-        adapter_build = AdapterBuild(args)
     out.mkdir(parents=True, exist_ok=True)
-    if adapter_build:
-        paths = adapter_build.paths
-    else:
-        paths = {s: choose(indir, stem) for s, (stem, _) in SOURCES.items()}
-        paths["nodes"] = choose(indir, "Nodes")
-        paths["elements"] = choose(indir, "Elements")
+    paths = adapter_build.paths
     print("Reading geometry...", flush=True)
     elems = geometry(paths["nodes"], paths["elements"])
     zones = [
@@ -583,11 +449,9 @@ def build(args, *, imagery):
     all_dates = {}
     configured = adapter_build is not None and getattr(adapter_build, "config", None) is not None
     for s in adapter_build.adapter.sources if configured else SOURCES:
-        # Keep the preceding annual block, including March/September 1999.
-        all_dates[s] = (
-            adapter_build.parse_area(conn, s, f"{args.start_year - 1}-01-01", valid, SOURCES[s][1])
-            if adapter_build
-            else parse_area(conn, s, paths[s], f"{args.start_year - 1}-01-01", valid)
+        # Retain preceding endpoints for the initial chart interval context.
+        all_dates[s] = adapter_build.parse_area(
+            conn, s, f"{args.start_year - 1}-01-01", valid, SOURCES[s][1]
         )
         retained = [d for d in all_dates[s] if d >= f"{args.start_year - 1}-01-01"]
         for d in retained:
@@ -619,8 +483,7 @@ def build(args, *, imagery):
     }
     reconcile_dates(manifest)
     max_year = manifest["last_year"]
-    if adapter_build:
-        manifest["input_reader"] = adapter_build.metadata
+    manifest["input_reader"] = adapter_build.metadata
     if configured:
         presentation = adapter_build.presentation(
             zone_ids=zone_ids,
@@ -1040,7 +903,7 @@ def export_web(args, *, imagery):
         raise ValueError("Static API insertion point changed")
     (out / "index.html").write_text(html.replace(old, STATIC_API), encoding="utf-8")
     (out / "README.txt").write_text(
-        "C2VSimFG static land use explorer. Upload this directory to an HTTPS static web host, preserving every relative path. Serve index.html at its root. The site contains model input areas; restrict access to authorized viewers. To test locally: python -m http.server 8000 --directory "
+        "IWFM land use explorer. Upload this directory to an HTTPS static web host, preserving every relative path. Serve index.html at its root. The site contains model input areas; restrict access to authorized viewers. To test locally: python -m http.server 8000 --directory "
         + str(out)
         + "\n",
         encoding="utf-8",
@@ -1071,8 +934,21 @@ def main(*, imagery):
     e.add_argument("--output", required=True, help="Built explorer snapshot")
     e.add_argument("--web-output", required=True, help="Destination static site directory")
     args = parser.parse_args()
-    {
+    if args.action == "build":
+        from iwfm_build import validate_build_options
+
+        try:
+            validate_build_options(args)
+        except ValueError as error:
+            parser.error(str(error))
+    action = {
         "build": lambda value: build(value, imagery=imagery),
         "serve": lambda value: serve(value, imagery=imagery),
         "export-web": lambda value: export_web(value, imagery=imagery),
-    }[args.action](args)
+    }[args.action]
+    try:
+        action(args)
+    except ValueError as error:
+        if args.action != "build":
+            raise
+        parser.exit(2, f"{parser.prog}: {error}\n")

@@ -10,18 +10,30 @@ comparisons in separate external folders, away from outputs that may be replaced
 
 ## Files to keep together
 
+### Serve or export an existing SQLite snapshot
+
+Keep the application files below together, along with the snapshot's
+`landuse.sqlite` and matching `manifest.json` in their own snapshot folder.
+These commands use only the Python standard library, but still need the
+application modules and assets. They do not need the original model inputs
+or an iwfm-io installation.
+
 - `landuse_viewer_backend.py` — shared build, local-server, and static-export implementation.
+- `iwfm_build.py` — supplies command-line build options for the shared command interface, even when you only serve or export. Its third-party reader imports are used only for ingestion.
 - `c2vsim_landuse_explorer_expanded.py` — current-imagery compatibility script; keeps the original build, serve, and export-web commands and exposes current-mode `HTML`.
 - `c2vsim_landuse_explorer_naip.py` — historical-NAIP compatibility script; keeps the same commands and exposes historical-mode `HTML`.
 - `export_landuse_standalone.py` — compresses a built SQLite snapshot into one HTML file using either template.
 - `viewer_renderer.py`, `viewer_assets/base.html`, `viewer_assets/imagery.json`, and `model_configuration.py` — shared viewer rendering and presentation hooks required by both entry points and exporters. Keep both asset files in `viewer_assets/` beside the renderer; paths are resolved relative to the renderer, not the working directory.
 - `subbasin_names.json` — DWR name data used only to preserve Bulletin 118 labels when opening older snapshots without configurable zone metadata; new C2VSimFG settings carry explicit zone names.
-- This README.
 
-The original legacy build and snapshot-to-HTML export use the Python standard
-library. The opt-in iwfm-io reader and one-command project build need the
-constrained dependencies in [requirements.txt](requirements.txt) and
-[constraints.txt](constraints.txt), installed in an isolated environment.
+### Build a new snapshot from IWFM inputs
+
+Keep the deployment files above and add `iwfm_input_adapter.py` for ingestion
+and `build_viewer.py` for the recommended project-configuration workflow.
+Provide the supported model inputs and your project and presentation settings
+for that workflow. Install the constrained dependencies in
+[requirements.txt](requirements.txt) and [constraints.txt](constraints.txt)
+in an isolated environment.
 The retained [requirements-adapter.txt](requirements-adapter.txt) is a
 compatibility wrapper for existing install commands. Adapter dependencies have
 been verified only on Windows x64 with CPython 3.13.13; other Python versions
@@ -29,6 +41,12 @@ and operating systems are unverified. See
 [CONTRIBUTING.md](CONTRIBUTING.md) for environment creation, installation,
 inventory checks, and dependency-upgrade procedure. On Windows, open
 PowerShell in this folder.
+
+### Open an already-generated standalone HTML viewer
+
+Open the HTML file directly in a current browser. You do not need Python,
+the application files, or an accompanying SQLite database. Online imagery
+still needs an internet connection.
 
 ## Set External Paths
 
@@ -51,8 +69,8 @@ The external snapshot folder must contain both `landuse.sqlite` and its
 matching `manifest.json`. The standalone exporter does not use its `index.html`.
 
 ```powershell
-python .\export_landuse_standalone.py --data $Snapshot --viewer .\c2vsim_landuse_explorer_expanded.py --html (Join-Path $Output 'C2VSimFG_landuse_standalone.html')
-python .\export_landuse_standalone.py --data $Snapshot --viewer .\c2vsim_landuse_explorer_naip.py --html (Join-Path $Output 'C2VSimFG_landuse_standalone_naip.html')
+python -S .\export_landuse_standalone.py --data $Snapshot --viewer .\c2vsim_landuse_explorer_expanded.py --html (Join-Path $Output 'landuse_standalone.html')
+python -S .\export_landuse_standalone.py --data $Snapshot --viewer .\c2vsim_landuse_explorer_naip.py --html (Join-Path $Output 'landuse_standalone_naip.html')
 ```
 
 Exporting reads the database without modifying it. Progress messages report
@@ -61,77 +79,116 @@ those paths are replaced; choose new filenames to keep previous exports.
 
 Open either resulting HTML directly in a current Edge, Chrome, or Firefox browser. No Python server, SQLite file, or other accompanying files need to be distributed with it. The aerial imagery needs an internet connection; the land-use data and charts are embedded.
 
-## Rebuild when the model input data changes
+## Build a snapshot from IWFM inputs
 
-Skip this step if you are only regenerating HTML from an existing SQLite snapshot.
-
-Set `$Inputs` to the full path of a model input folder outside the repository.
-It must contain one matching file for each of:
-
-- `C2VSimFG_Nodes.dat`
-- `C2VSimFG_Elements.dat`
-- `C2VSimFG_NonPondedCrop_Area.dat`
-- `C2VSimFG_PondedCrop_Area.dat`
-- `C2VSimFG_NativeVeg_Area.dat`
-- `C2VSimFG_Urban_Area.dat`
-
-The prefixes may differ, but the distinguishing filename portions (Nodes, Elements, NonPondedCrop_Area, and so on) must remain. Each DAT may instead be a ZIP containing one DAT. Do not leave both DAT and ZIP alternatives, or multiple versions of the same input, in the input folder.
-
-The legacy reader expects the four C2VSimFG area-file header fields in order:
-`FACT`, `NSP`, `NFQ`, and `DSSFL`. On the documented square-foot model basis,
-`FACT=43560` means the inline values are already acres. Use `NFQ=0` for a
-nonrepeating time series and leave `DSSFL` blank with a slash-led line such as
-`/ DSSFL`. Use the [iwfm-io adapter](#opt-in-reader-and-static-export) for
-supported `FACT=1` inputs in square feet. The legacy reader rejects fractional
-inputs (`FACT=0`), other factors, recurring timelines, and DSS input.
-
-Zero acreage is valid. The legacy reader rejects negative and nonfinite
-acreage in records retained for the snapshot; it does not validate acreage
-values in discarded historical records. Both builders reject nonfinite node
-coordinates and nonfinite or nonpositive computed element areas before
-writing the SQLite database.
-
-For optional zone exploration, also include a verified element-based
-ZoneBudget definition, such as `ZBudget_C2VSimFG_GSP_Subbasins.DAT`. Its
-filename must contain `ZBudget` or `ZoneDef`. Membership and boundaries come
-from those element assignments, not external polygons. Include the zone file
-again on each rebuild to preserve the zone mode.
-
-Build one snapshot using either builder; both viewer variants use the same snapshot format:
+New builds use iwfm-io; the former legacy area-file parser is not part of the
+maintained application. The recommended workflow uses a copied project
+configuration, such as [examples/svsim-project.json](examples/svsim-project.json),
+with its matching presentation file. Edit the input paths, supported model
+metadata, selected display start year, and output name before building:
 
 ```powershell
-$Inputs = 'C:\Path\To\LegacyLandUseInputs'
-python .\c2vsim_landuse_explorer_expanded.py build --input $Inputs --output $Snapshot --start-year 2000 --utm-zone 10
+$Python = Join-Path $env:LOCALAPPDATA 'IWFM-Land-Use-Viewer/python-env/Scripts/python.exe'
+$Project = Join-Path $Work 'project.json'
+& $Python .\build_viewer.py --config $Project
 ```
 
-This creates or replaces the snapshot at `$Snapshot`. UTM zone 10N is the
-existing C2VSimFG default; change the option only if your node coordinates use
-a different supported UTM north zone.
+The project file resolves relative paths from its own folder. It selects the
+adapter and requires root-zone and preprocessor main inputs, a presentation
+configuration, explicit map coordinates and units, and a display start year.
+Supply simulation main input or an independently verified `coverage_start`.
+The coverage start must be at or before January 1 of the display year. The
+adapter retains each source's own intervals and coverage; it does not treat
+missing input as zero.
 
-Then run the two HTML export commands above. Changing an input file does not automatically update an existing snapshot or HTML.
-
-## Optional: view the SQLite snapshot through Python
+For a direct adapter build, use the explicit IWFM input paths and configuration
+on either compatibility entry point. Configured builds are recommended,
+especially for non-C2VSimFG models:
 
 ```powershell
-python .\c2vsim_landuse_explorer_expanded.py serve --output $Snapshot --port 8766
+$Model = 'C:\Path\To\IWFMModel'
+$Inputs = 'C:\Path\To\OptionalZoneDefinition'
+$Presentation = 'C:\Path\To\project-presentation.json'
+& $Python .\c2vsim_landuse_explorer_expanded.py build `
+    --reader iwfm-io --input $Inputs --output $Snapshot --start-year 2000 --utm-zone 10 `
+    --rootzone-main "$Model\Simulation\RootZone\RootZone.dat" `
+    --preprocessor-main "$Model\Preprocessor\Preprocessor.in" `
+    --simulation-main "$Model\Simulation\Simulation.in" --model-config $Presentation
 ```
 
-Open http://127.0.0.1:8766. For NAIP, use the other script and a separate port:
+Use verified paths, model units, coordinates, and zone definitions; the
+example C2VSimFG-oriented `--start-year` and `--utm-zone` values above are not
+universal defaults. Currently supported input conventions are restricted to
+root-zone format 4.11, NAD83/GRS80 UTM north coordinates in metres, supported
+square-foot area factors, and inline nonrecurring time series. DSS, repeating
+timelines, element-area fractions, other factors, formats, and projections are
+not supported. Zero acreage is valid; negative or nonfinite acreage is
+rejected. Invalid node coordinates and nonfinite or nonpositive computed
+element areas are rejected.
+
+Direct adapter builds without `--model-config` remain temporarily for
+C2VSimFG compatibility only; they require all four C2VSimFG land-use
+components and retain its category aliases and defaults. This is not a generic
+IWFM mode. Use a project configuration for other models.
+
+An optional verified horizontal ZoneBudget definition provides subbasin
+exploration. Zone membership comes from its element assignments, not external
+polygons. The reader's strict parsing validates the individual inputs;
+viewer-specific checks still reconcile dates and validate cross-file
+relationships, geometry, and zone assignments.
+
+`--reader legacy` is retained only to report an actionable migration message;
+it does not build snapshots. For historical reproducibility, see the separate
+revision instructions below. Existing snapshots remain usable by both viewer
+variants and both imagery modes:
 
 ```powershell
-python .\c2vsim_landuse_explorer_naip.py serve --output $Snapshot --port 8767
+python -S .\c2vsim_landuse_explorer_expanded.py serve --output $Snapshot --port 8766
+python -S .\c2vsim_landuse_explorer_naip.py serve --output $Snapshot --port 8767
 ```
 
-Open http://127.0.0.1:8767. Press Ctrl+C in the corresponding PowerShell window to stop a server. Standalone HTML files do not require these servers.
+Open http://127.0.0.1:8766 and http://127.0.0.1:8767 in separate browser tabs.
+Press Ctrl+C in each PowerShell window to stop its server. Serving these
+snapshots requires no adapter dependency or original model inputs. Static-site
+export likewise reads the SQLite snapshot:
+
+```powershell
+$StaticFolder = Join-Path $Output 'static'
+python -S .\c2vsim_landuse_explorer_expanded.py export-web --output $Snapshot --web-output $StaticFolder
+```
+
+Changing an input file does not update an existing snapshot or HTML. Build a
+new snapshot first, then export from it.
+
+## Reproduce the legacy reader historically
+
+The last accepted fully maintained legacy workflow is revision
+`5181b70cf42110ca129fd9eb235d3f9ba38eb3fa`. To keep the current checkout
+untouched, create a separate detached worktree from that revision and follow
+the regeneration instructions committed there:
+
+```powershell
+$HistoricalCheckout = 'C:\Path\To\iwfm-land-use-viewer-legacy-5181b70'
+git worktree add --detach $HistoricalCheckout 5181b70cf42110ca129fd9eb235d3f9ba38eb3fa
+Set-Location $HistoricalCheckout
+```
+
+Use the historical checkout's `README.md` and
+`README_landuse_regeneration.md` for its supported legacy inputs and commands.
+Keep historical inputs, snapshots, and outputs separate from current builds.
+Revision `5181b70...` includes the accepted iwfm-io 2.18.0 implementation and
+LU-08 corrections as well as the legacy parser; it is the historical
+reproduction point, not a supported current build path.
 
 ## Date and data conventions
 
 - The map's display year is the condition on July 1, not a water-year average.
 - IWFM input timestamps mark interval ends. For example, `09/30/2024_24:00` ends the interval at midnight starting October 1, 2024.
 - A rebuild with start year 2000 retains blocks with normalized endpoints from January 1, 1999 onward. Keeping preceding endpoints helps locate the interval containing January 1, 2000, where charts and CSV start. The first retained endpoint is not necessarily the first endpoint in the original file; neither establishes the beginning of input coverage.
-- The legacy build has no verified coverage-start metadata. Before choosing a
-  display year, verify that each input source covers January 1 of that year;
-  an endpoint later than January 1 is not sufficient evidence by itself.
+- Adapter builds require simulation `BDT` or an independently verified
+  `coverage_start` at or before January 1 of the display year. The supplied
+  boundary applies to each source; interval endpoints alone do not establish
+  a source-specific later start.
 - The standalone exporter preserves all dates and float32 acreage values stored in the snapshot; it does not replace the time series with July 1 samples.
 - Regional totals are calculated from element records in the standalone viewer. Identical acreage vectors are stored once and referenced by compressed indices.
 - Imagery year is independent of land-use year. Historical NAIP choices are fixed-year layers; Latest NAIP is an updating USDA service.
@@ -158,8 +215,8 @@ Older snapshots have no `model_configuration.zones` metadata. The compatibility
 renderer still recognizes known Bulletin 118 codes in those manifests and
 preserves familiar labels such as North American (5-021.64) and
 Unassigned (ZoneBudget -99). This fallback does not affect new configured
-zone definitions. `subbasin_names.json` supplies that legacy fallback data;
-the generated HTML embeds it and makes no network lookup. Rebuild an older
+zone definitions. `subbasin_names.json` supplies that older-snapshot fallback
+data; the generated HTML embeds it and makes no network lookup. Rebuild an older
 snapshot only to use new ZoneBudget assignments or presentation settings.
 
 Source: https://gis.water.ca.gov/arcgis/rest/services/Geoscientific/i08_B118_CA_GroundwaterBasins/FeatureServer/0 (name records retrieved October 14, 2026; source layer describes basin boundaries current December 9, 2022).
@@ -171,53 +228,6 @@ Exported acreage columns (`acres` and `selected_area_acres`) use two decimal pla
 ## Navigation fix October 29 2026
 
 The right-panel Go to suggestions follow Explore by: element IDs in Element mode, subregion numbers in Subregion mode, and configured zone names in the third mode. Type an ID or name to narrow the suggestions, then click Go. Switching modes clears the previous geographic selection. Both imagery modes use the same behavior.
-
-## Opt-In Reader And Static Export
-
-The original scripts default to the legacy C2VSimFG parser: four fixed source
-lists, inline `FACT=43560` acreage, and native metre geometry. Prefer the
-adapter for verified v4.11 model inputs, including `FACT=1` square-foot values,
-and model category configuration. No unsupported adapter input silently falls
-back to the legacy reader.
-
-After completing the [main README's environment setup](README.md#set-up-the-viewer-tools-once-per-windows-account),
-run this assignment in each new PowerShell session before building or exporting
-below. You do not need to activate the environment.
-
-```powershell
-$Python = Join-Path $env:LOCALAPPDATA 'IWFM-Land-Use-Viewer/python-env/Scripts/python.exe'
-```
-
-For an opt-in build, use the external paths set above. Set `$Model` to the
-full path of the model package and `$Inputs` to an external folder for the
-optional ZoneBudget file (an empty folder if not using zones). Set
-`$Presentation` to the full path of your external category/branding JSON.
-
-```powershell
-& $Python .\c2vsim_landuse_explorer_expanded.py build `
-	--reader iwfm-io --input $Inputs --output $Snapshot --start-year 2000 --utm-zone 10 `
-	--rootzone-main "$Model\Simulation\RootZone\C2VSimFG_RootZone.dat" `
-	--preprocessor-main "$Model\Preprocessor\C2VSimFG_Preprocessor.in" `
-	--simulation-main "$Model\Simulation\C2VSimFG.in" --model-config $Presentation
-```
-
-The NAIP entry point accepts the same build options. `--coverage-start` can
-replace simulation `BDT` only when you have verified the actual inclusive
-starting instant. It is the lower coverage bound used for each source. The
-build rejects a chart start (January 1 of the display start year) earlier than
-that bound. Each source still has its own interval endpoints and final coverage.
-For arbitrary IWFM inputs, no verified general method has been established
-for inferring a source-specific initial coverage boundary from interval
-endpoints alone, including whether a source starts later than `BDT`.
-
-A static folder export is different from a standalone HTML file: it needs a
-web server and every generated file. It retains histories but precomputes
-July 1 maps. Choose a separate external folder for the site:
-
-```powershell
-$StaticFolder = Join-Path $Output 'static'
-& $Python .\c2vsim_landuse_explorer_expanded.py export-web --output $Snapshot --web-output $StaticFolder
-```
 
 ## Project Settings And Output Safety
 
@@ -245,7 +255,7 @@ reference, `map.start_year`, explicit coordinates/units, imagery mode, and
 	Choose a new filename rather than overriding protection unintentionally.
 
 Project preflight validates the metadata it accepts, then the adapter validates
-full area records during the build. The candidate reader is pinned to 2.18.0
+full area records during the build. The reader is pinned to 2.18.0
 and remains limited to root-zone 4.11; fractions (`FACT=0`), DSS, recurring
 timelines, other factors, formats, and projections are unsupported. Existing
 snapshots can still be exported without using this reader.

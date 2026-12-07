@@ -1,4 +1,4 @@
-"""Opt-in adapter ingestion for the existing C2VSimFG snapshot builders."""
+"""iwfm-io adapter ingestion for the land-use viewer snapshot builder."""
 
 import json
 import struct
@@ -7,15 +7,56 @@ from pathlib import Path
 
 
 def add_build_options(parser):
-    parser.add_argument("--reader", choices=("legacy", "iwfm-io"), default="legacy")
-    parser.add_argument("--rootzone-main", help="Required with --reader iwfm-io")
-    parser.add_argument("--preprocessor-main", help="Required with --reader iwfm-io")
+    parser.add_argument(
+        "--reader",
+        choices=("legacy", "iwfm-io"),
+        default="iwfm-io",
+        help="Input reader (default: iwfm-io; legacy is retired)",
+    )
+    parser.add_argument("--rootzone-main", help="Required for all input builds")
+    parser.add_argument("--preprocessor-main", help="Required for all input builds")
     parser.add_argument("--simulation-main", help="Read coverage start from simulation BDT")
     parser.add_argument(
         "--coverage-start",
         help="Explicit inclusive ISO date/datetime or IWFM timestamp",
     )
-    parser.add_argument("--model-config", help="Presentation JSON; requires --reader iwfm-io")
+    parser.add_argument("--model-config", help="Optional presentation JSON")
+
+
+def migration_guidance():
+    return (
+        "Use `build_viewer.py --config project.json` for the recommended "
+        "configuration-driven workflow, or run "
+        "`c2vsim_landuse_explorer_expanded.py build --reader iwfm-io --input INPUT_DIR "
+        "--output SNAPSHOT_DIR --rootzone-main ROOTZONE_MAIN --preprocessor-main "
+        "PREPROCESSOR_MAIN` with `--simulation-main SIMULATION_MAIN` or "
+        "`--coverage-start YYYY-MM-DD`. Historical legacy workflow: revision "
+        "5181b70cf42110ca129fd9eb235d3f9ba38eb3fa."
+    )
+
+
+def validate_build_options(args):
+    reader = getattr(args, "reader", "iwfm-io")
+    if reader == "legacy":
+        raise ValueError(f"The legacy input reader has been retired. {migration_guidance()}")
+    if reader != "iwfm-io":
+        raise ValueError(f"Unsupported input reader {reader!r}. {migration_guidance()}")
+
+    missing = [
+        option
+        for option, value in (
+            ("--rootzone-main", getattr(args, "rootzone_main", None)),
+            ("--preprocessor-main", getattr(args, "preprocessor_main", None)),
+        )
+        if not value
+    ]
+    if missing:
+        raise ValueError(f"iwfm-io builds require {' and '.join(missing)}. {migration_guidance()}")
+    if not getattr(args, "simulation_main", None) and not getattr(args, "coverage_start", None):
+        raise ValueError(
+            f"Supply --simulation-main or --coverage-start; interval ends do not define "
+            f"coverage start. {migration_guidance()}"
+        )
 
 
 def store_source(connection, source, expected_aliases, min_date, *, category_ids=False):
@@ -72,6 +113,7 @@ def store_source(connection, source, expected_aliases, min_date, *, category_ids
 
 class AdapterBuild:
     def __init__(self, args):
+        validate_build_options(args)
         try:
             from iwfm_io import parse_iwfm_date, strict_mode
             from iwfm_io.readers import preprocessor
@@ -88,10 +130,6 @@ class AdapterBuild:
                 "install them in the selected environment"
             ) from error
 
-        if not args.rootzone_main or not args.preprocessor_main:
-            raise InputValidationError(
-                "--reader iwfm-io requires --rootzone-main and --preprocessor-main"
-            )
         root = Path(args.rootzone_main).resolve()
         pp_path = Path(args.preprocessor_main).resolve()
         if args.coverage_start:
@@ -112,10 +150,6 @@ class AdapterBuild:
                     "Simulation main must reference the supplied --rootzone-main"
                 )
             evidence = f"{Path(args.simulation_main).name}: BDT={simulation.sim_begin}"
-        else:
-            raise InputValidationError(
-                "Supply --simulation-main or --coverage-start; interval ends do not define coverage start"
-            )
         if start > datetime(args.start_year, 1, 1):
             raise InputValidationError(
                 "Coverage start is after the viewer chart start; choose a later --start-year"

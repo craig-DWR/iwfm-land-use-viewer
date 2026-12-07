@@ -55,6 +55,7 @@ class ViewerRendererTests(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn("--reader", result.stdout)
+                self.assertIn("default: iwfm-io", result.stdout)
 
     def test_file_path_imports_keep_imagery_independent_outside_repository(self):
         root = Path(__file__).resolve().parents[1]

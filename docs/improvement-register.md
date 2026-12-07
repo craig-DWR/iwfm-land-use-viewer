@@ -232,8 +232,9 @@ adopting any of these conventions.
   the stated environment and tested inputs, not arbitrary IWFM models. The
   2.15.2 environment and L3.3b implementation are retained as rollback
   baselines.
-- **Work tracked elsewhere:** LU-09 assesses continued need for the legacy
-  processing path. Saved-project and path semantics remain under LU-03;
+- **Work tracked elsewhere:** LU-09 covers retirement of the legacy input
+  parser and preservation of snapshot-based deployment. Saved-project and
+  path semantics remain under LU-03;
   portable build/export provenance remains under LU-12; release compatibility
   and distribution requirements remain under LU-13. Preserve standalone
   export from an existing SQLite snapshot without requiring original IWFM
@@ -339,23 +340,23 @@ adopting any of these conventions.
   existing snapshots, including legacy-built snapshots without
   `model_configuration`. Do not remove shared functions merely because they
   originated in the legacy backend.
-- **Planned scope (L3.4b, not yet implemented):** Remove the legacy-exclusive
-  parser in [landuse_viewer_backend.py](../landuse_viewer_backend.py)
-  (`validate_legacy_area_header`, `parse_area`, `choose`, `datestamp`,
-  `DATE_RE`, and the legacy acreage constant), the legacy branches in `build`,
-  and their entry-point re-exports—about 130–150 production lines. Retain
-  shared geometry, ZoneBudget, DAT/ZIP line reading, date reconciliation,
-  aggregation, snapshot storage, serving, static and standalone export,
-  renderer, and zone-name compatibility code. Keep both existing entry-point
-  names and their `build`, `serve`, and `export-web` commands. Make the
-  adapter the only build reader and the default; keep `--reader` for existing
-  command lines, but make `--reader legacy` and legacy-only build invocations
-  fail before dependency import or output creation, with a message giving the
-  adapter command, `build_viewer.py --config`, and the historical revision.
-  [build_viewer.py](../build_viewer.py) with a project configuration is the
-  recommended primary regeneration workflow. Remove only tests that exercise
-  the retired parser exclusively; adapt dependency-free entry-point tests and
-  retain shared validation and scientific assertions.
+- **Implementation (L3.4c, pending independent acceptance):** The legacy
+  area parser, build branches, and entry-point re-exports were removed from
+  [landuse_viewer_backend.py](../landuse_viewer_backend.py) and the two
+  compatibility scripts. The adapter is the only build reader and is the
+  default. `--reader legacy` remains solely to return an actionable migration
+  error before dependency import or output creation; missing required IWFM
+  main files also produce direct guidance. The existing entry-point names and
+  `build`, `serve`, and `export-web` commands remain. Config-driven
+  [build_viewer.py](../build_viewer.py) is the recommended primary workflow.
+  Five parser-exclusive tests were removed; shared validation and scientific
+  assertions remain. Geometry, ZoneBudget checks, source/date reconciliation,
+  category and zone compatibility, SQLite writing, both imagery modes, and
+  snapshot-based serving and export are retained. The standalone, static, and
+  HTTP snapshot deployment paths are verified under `python -S`, without the
+  adapter dependencies. The regeneration guide now documents the migration,
+  supported input limits, and historical checkout procedure. LU-09 remains
+  open until independent implementation acceptance.
 - **Additional migration decisions (owner direction, December 7, 2026):**
   Retain adapter builds without model configuration temporarily for C2VSimFG
   compatibility, while recommending configuration-driven regeneration for
@@ -371,21 +372,47 @@ adopting any of these conventions.
   hosted CI with iwfm-io 2.18.0 and the LU-08 validation corrections, is the
   recommended final revision of the fully maintained legacy workflow; the
   later register-only commit is code-identical. Users can check out that
-  revision into a separate directory and follow its own regeneration guide.
+  revision into a separate detached worktree and follow its own regeneration
+  guide, as documented in the
+  [historical reproduction section](../README_landuse_regeneration.md#reproduce-the-legacy-reader-historically).
   Do not create a separate fork or archive copy of the parser. Preserve this
   historical revision hash; no tag is currently required.
-- **Implementation verification:** Run the maintained tests, Ruff, and
-  `git diff --check`, followed by hosted CI. Add a dependency-free check that
-  serves and exports an existing synthetic snapshot. Because `build` is
-  shared, rebuild one adapter reference candidate in a new external directory
-  and confirm it reproduces the accepted database, with only expected
-  manifest differences. Export accepted existing snapshots in both imagery
-  modes and confirm actionable diagnostics for retired build invocations.
-  Keep LU-09 open pending implementation and independent acceptance.
+- **Implementation verification (L3.4c, local):** The maintained suite passed
+  97 tests with no failures, errors, or skips. Repository-wide Ruff formatting
+  and `git diff --check` passed. Synthetic tests under `python -S` cover local
+  snapshot serving, API values, standalone export, and static export for both
+  imagery modes, including old manifest and zone-name compatibility.
+  Rebuilding the adapter reference produced the accepted 219,484,160-byte
+  SQLite database with SHA-256
+  `f49d467f33d514f743f611caf6ecc5911270da0afc5355d3ebdda36bc78e656c`.
+  All 14 frozen input identities matched; its manifest exactly matched the
+  accepted iwfm-io 2.18.0 candidate, and the only difference from the frozen
+  iwfm-io 2.15.2 manifest was `input_reader.version`. Both accepted legacy
+  and adapter snapshots exported successfully under `python -S` to standalone
+  HTML in current and historical-NAIP modes.
+- **Supplemental verification (L3.4c.1):** A real synthetic CLI test replaces
+  the mocked imagery-build test. It compares current imagery with the default
+  reader against historical NAIP with explicit `--reader iwfm-io`, including
+  full parsed manifests, installed reader version, pre-2000 dates, element
+  geometry, acreage vectors, and region and zone aggregates. Representative
+  vectors and totals are checked against expected acres. The maintained suite
+  still has 97 tests, all passing with no failures, errors, or skips. Ruff
+  formatting and `git diff --check` passed. The
+  regeneration guide distinguishes application files for snapshot deployment,
+  additional ingestion requirements, and already-generated standalone HTML.
+  Read-only checks confirmed the existing L3.4c database and parsed manifest
+  match the accepted L3.3c candidate. Direct hashes verified all 14 frozen
+  inputs, 16 of 17 historical inventory rows, and both final accepted viewer
+  hashes. The stale README row is unchanged from the previously recorded
+  discrepancy. All four existing L3.4c exports matched their source snapshot
+  manifests after export normalization and 48 sampled acreage vectors in
+  total. No operational snapshot or viewer was regenerated. LU-09 remains
+  open pending final independent acceptance and hosted CI.
 - **Original objective and evidence:** Establish why both paths exist before
-  deciding whether either should change. The [legacy and opt-in commands](../README_landuse_regeneration.md#opt-in-reader-and-static-export)
-  differ in accepted inputs, units, and configuration; synthetic storage
-  parity is checked in [test_iwfm_build.py](../tests/test_iwfm_build.py).
+  deciding whether either should change. The historical revision's reader and
+  current adapter support different input contracts. Synthetic adapter
+  storage parity across imagery entry points is checked in
+  [test_build_viewer.py](../tests/test_build_viewer.py).
 - **Original dependencies and uncertainty:** Use completed LU-01, LU-05, and
   LU-08 as technical reference points, and confirm actual supported user
   workflows. Usage of each path and the range of models or snapshots that

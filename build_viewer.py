@@ -92,9 +92,7 @@ def load_project(config_path):
     if type(config["version"]) is not int or config["version"] != 1:
         raise ProjectError("version: only project format 1 is supported")
     if config["reader"] != "iwfm-io":
-        raise ProjectError(
-            "reader: supported value is iwfm-io (exactly 2.18.0); existing legacy commands remain available"
-        )
+        raise ProjectError("reader: the only supported value is iwfm-io (exactly 2.18.0)")
     inputs = config["inputs"]
     fields(
         inputs,

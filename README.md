@@ -222,14 +222,15 @@ Check compatibility before installing or adapting settings:
   `FACT=1` or `43560`. Element-area fractions (`FACT=0`) are unsupported.
 - Land use must be inline time-series input, not DSS or a repeating pattern.
   The adapter rejects negative or nonfinite acreage; zero is valid.
-- Both builders reject nonfinite node coordinates and elements with nonfinite
-  or nonpositive computed area. Element area is the denominator for percentages.
+- The adapter build rejects nonfinite node coordinates and elements with
+  nonfinite or nonpositive computed area. Element area is the denominator for
+  percentages.
 
 See [the full restrictions](README_landuse_regeneration.md#project-settings-and-output-safety)
-if any setting differs. Use the adapter for supported `FACT=1` input in square
-feet. The [legacy C2VSimFG reader](README_landuse_regeneration.md#rebuild-when-the-model-input-data-changes)
-requires `FACT=43560`, `NFQ=0`, and a blank `DSSFL`; it rejects negative or
-nonfinite acreage in retained records.
+if any setting differs. The maintained builder uses iwfm-io; it does not
+include the former legacy C2VSimFG area-file parser. For the historical legacy
+workflow, use the separate-revision instructions in
+[the regeneration reference](README_landuse_regeneration.md#reproduce-the-legacy-reader-historically).
 
 Use the following table to identify your own model files:
 
@@ -396,7 +397,6 @@ that when sharing it.
 - Charts and CSV start on January 1 of the first display year. Retained
   endpoints do not establish when the original inputs began. The adapter uses
   simulation `BDT` or a verified `coverage_start` at or before that January 1.
-  Legacy users must independently verify that every source covers that date.
 - Acres sum over the selection. Percentages use its model-element area, not the
   sum of the displayed crops. Missing input coverage stays distinct from zero.
 - CSV can contain charted groups or all categories, including selection identity,

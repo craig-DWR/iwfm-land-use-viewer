@@ -3,8 +3,11 @@ import tempfile
 import unittest
 import re
 import shutil
+import sqlite3
+import struct
 import subprocess
 import sys
+from contextlib import closing
 from importlib.metadata import version
 from pathlib import Path
 from types import SimpleNamespace
@@ -122,6 +125,105 @@ class ProjectTests(unittest.TestCase):
         self.config["inputs"].pop("simulation_main")
         self.config["coverage_start"] = "2018-10-01"
         self.config["map"]["start_year"] = 2019
+
+    def test_both_imagery_builders_share_adapter_snapshot_storage(self):
+        self.prepare_deck()
+        for name in ("nonponded_area.dat", "urban_area.dat"):
+            area_file = self.directory / name
+            historical = (
+                area_file.read_text(encoding="utf-8")
+                .replace("09/30/2019", "09/30/1979")
+                .replace("09/30/2020", "09/30/1980")
+                .replace("03/31/2019", "09/30/1979")
+                .replace("03/31/2020", "09/30/1980")
+            )
+            area_file.write_text(historical, encoding="utf-8")
+        self.config["coverage_start"] = "1978-10-01"
+        self.config["map"]["start_year"] = 1980
+        project = self.load()
+        inputs = self.directory / "zone-inputs"
+        inputs.mkdir()
+        (inputs / "ZoneDef_fixture.dat").write_text(
+            "1 / ZEXTENT\n1 Fixture zone\n1 1\n2 1\n", encoding="utf-8"
+        )
+        root = Path(__file__).resolve().parents[1]
+        snapshots = []
+        for script, reader_args in (
+            ("c2vsim_landuse_explorer_expanded.py", []),
+            ("c2vsim_landuse_explorer_naip.py", ["--reader", "iwfm-io"]),
+        ):
+            with self.subTest(script=script, reader_args=reader_args):
+                output = self.directory / Path(script).stem
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        "-B",
+                        str(root / script),
+                        "build",
+                        *reader_args,
+                        "--input",
+                        str(inputs),
+                        "--output",
+                        str(output),
+                        "--start-year",
+                        str(project.start_year),
+                        "--utm-zone",
+                        str(project.utm_zone),
+                        "--rootzone-main",
+                        str(project.rootzone_main),
+                        "--preprocessor-main",
+                        str(project.preprocessor_main),
+                        "--coverage-start",
+                        project.coverage_start,
+                        "--model-config",
+                        str(project.presentation_config),
+                    ],
+                    cwd=self.directory,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+            snapshots.append(output)
+
+        if any(not (output / "manifest.json").is_file() for output in snapshots):
+            self.fail("Both direct builds must produce snapshot manifests")
+        current, historical = snapshots
+        manifest = json.loads((current / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(
+            manifest, json.loads((historical / "manifest.json").read_text(encoding="utf-8"))
+        )
+        self.assertEqual(manifest["input_reader"]["name"], "iwfm-io")
+        self.assertEqual(manifest["input_reader"]["version"], version("iwfm-io"))
+        self.assertEqual(manifest["start_year"], 1980)
+        self.assertEqual(manifest["dates"]["urban"], ["1979-10-01", "1980-10-01"])
+        with (
+            closing(sqlite3.connect(current / "landuse.sqlite")) as actual,
+            closing(sqlite3.connect(historical / "landuse.sqlite")) as other,
+        ):
+            for table in ("elements", "areas", "region_areas", "subbasin_areas"):
+                with self.subTest(table=table):
+                    self.assertEqual(
+                        actual.execute(f"SELECT * FROM {table} ORDER BY 1, 2, 3").fetchall(),
+                        other.execute(f"SELECT * FROM {table} ORDER BY 1, 2, 3").fetchall(),
+                    )
+            self.assertEqual(
+                actual.execute(
+                    "SELECT effective, COUNT(*) FROM areas WHERE source='urban' "
+                    "GROUP BY effective ORDER BY effective"
+                ).fetchall(),
+                [("1979-10-01", 2), ("1980-10-01", 2)],
+            )
+            (element_values,) = actual.execute(
+                "SELECT vals FROM areas WHERE source='nonponded' AND effective='1979-10-01' "
+                "AND element=1"
+            ).fetchone()
+            self.assertEqual(struct.unpack("<fff", element_values), (11.0, 22.0, 33.0))
+            for table in ("region_areas", "subbasin_areas"):
+                with self.subTest(table=table):
+                    (totals,) = actual.execute(
+                        f"SELECT vals FROM {table} WHERE source='nonponded' AND effective='1979-10-01'"
+                    ).fetchone()
+                    self.assertEqual(struct.unpack("<ddd", totals), (55.0, 77.0, 99.0))
 
     def test_preflight_rejects_names_for_zones_not_in_definition(self):
         from build_viewer import preflight

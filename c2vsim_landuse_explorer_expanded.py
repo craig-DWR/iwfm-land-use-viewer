@@ -9,14 +9,11 @@ if _SCRIPT_DIRECTORY not in sys.path:
     sys.path.insert(0, _SCRIPT_DIRECTORY)
 
 from landuse_viewer_backend import (
-    DATE_RE,
     LABELS,
     SOURCES,
     STATIC_API,
     aggregate_groups,
     build as _build,
-    choose,
-    datestamp,
     export_web as _export_web,
     geometry,
     hashfile,
@@ -24,7 +21,6 @@ from landuse_viewer_backend import (
     lines,
     main as _main,
     noncomments,
-    parse_area,
     period_end_for_day,
     reconcile_dates,
     serve as _serve,
