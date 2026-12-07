@@ -31,12 +31,20 @@ tests. This is an implementation precedent, not an independently verified
 land-use result or a target test count. Any land-use adoption must follow
 baseline reproduction and its own compatibility checks.
 
+The project owner also reports that diversion Stage 4E.3a/b completed saved
+configuration and portable build-provenance work, with byte-identical
+historical and Nov20 HTML outputs and 223 passing local maintained tests.
+These are reported diversion results and an implementation precedent, not
+independently verified land-use behavior or a target test count. A dedicated
+land-use compatibility and architecture assessment is required before
+adopting any of these conventions.
+
 ## Candidates
 
 | ID | Improvement | Priority | Proposed phase | Status |
 |---|---|---|---|---|
 | LU-01 | Controlled historical regression reference | High | L2 | Closed, December 6, 2026 |
-| LU-02 | Dependency reproducibility, Ruff, and CI alignment | Medium–High | L3 / diversion Stage 4E | Open |
+| LU-02 | Dependency reproducibility, Ruff, and CI alignment | Medium–High | L3 / diversion Stage 4E | Closed, December 6, 2026 |
 | LU-03 | Shared presentation settings and design tokens | Medium–High | L4 / diversion Stage 5 | Open |
 | LU-04 | Repository and generated-artifact safeguards | High | L2 | Closed, December 6, 2026 |
 | LU-05 | IWFM package compatibility, public readers, and private API dependency review | High | L3 | Open |
@@ -80,52 +88,50 @@ baseline reproduction and its own compatibility checks.
 
 ### LU-02 — Dependency reproducibility, Ruff, and CI alignment
 
-- **Objective and evidence:** Make installation and verification repeatable.
-  The L3.1a assessment found that adapter runtime requirements were declared
-  separately from development tools, without a complete constrained runtime
-  closure; the original PR workflow checked formatting only. L3.1a is complete.
-- **L3.1b result (independently reviewed):** Added direct runtime requirements
-  and a tested runtime constraints file. Retained `requirements-adapter.txt`
-  as a compatibility wrapper. A new Windows x64 / CPython 3.13.13 environment
-  resolved all 14 runtime pins using binary distributions; `pip check`, the
-  85 existing tests, and the current Ruff formatting check passed. One
-  adapter project build reproduced the accepted SQLite size and SHA-256 exactly; its manifest
-  matched the accepted manifest, including all 14 source hashes from the
-  frozen input manifest. The external candidate configuration, outputs, and
-  build log are retained outside the checkout. This reproduces the controlled
-  technical baseline; it does not establish scientific correctness or
-  compatibility on other Python versions or operating systems.
-- **L3.1c result (independently reviewed and accepted):** Committed the
-  behavior-preserving Ruff alignment at 100 columns with double quotes, spaces,
-  LF line endings, and Ruff 0.14.3. AST, comments, encodings, and tests were
-  verified; the formatter changes are committed separately from dependency
-  setup.
-- **L3.1d implementation status:** The new CI workflow covers pull requests,
-  pushes to `main`, and manual dispatch on Windows 2025 / CPython 3.13.13 x64.
-  It uses full-SHA-pinned actions, contents-read permission, disabled checkout
-  credentials, binary-only constrained installation, exact package checks,
-  `pip check`, formatting, and the synthetic Python suite. Local checks do not
-  establish successful GitHub-hosted execution. JavaScript and browser tests
-  do not yet exist for this viewer and remain deferred to LU-11; they are not
-  claimed or run here.
-- **Dependencies and remaining work:** Coordinate with diversion Stage 4E and
-  LU-05. Keep iwfm-io at 2.15.2 until the separate LU-05 compatibility review.
-  Do not assume a new package version or browser test framework is needed.
-- **Acceptance and status:** LU-02 remains open pending successful
-  GitHub-hosted verification of L3.1d and independent acceptance.
-  Continue using `requirements.txt` for direct runtime dependencies,
-  `constraints.txt` for tested pinned runtime and transitive dependencies,
-  and `requirements-dev.txt` for development tools. Use standard Python and
-  pip tooling, independently verify Python/platform and package compatibility
-  in a clean environment, and use the controlled dependency-upgrade procedure
-  in [CONTRIBUTING.md](../CONTRIBUTING.md#install-and-run-tests). Do not
-  automatically adopt diversion Python or package versions. Align formatting
-  checks and maintained automated tests with Stage 4E, using synthetic fixtures
-  only and no operational model inputs.
-  Keep workflow permissions minimal and pin GitHub Actions to full commit
-  SHAs. Report browser availability and skipped tests explicitly where
-  applicable. Add lint gates only if justified; do not change build behavior
-  or treat diversion's test count as a target.
+- **Resolution (Closed, December 6, 2026):** Completed L3.1a–L3.1d.1 in
+  separate commits: dependency reproducibility
+  (`f60e1fccdbbfa7c1724400135c7c623dd8d5da01`), formatting alignment
+  (`53ce3b6041a7ff95fb07bc308aa3f819f44ecf38`), continuous integration
+  (`dbf4f1450170d04ea220faba5585b454b224088f`), and the Windows temporary
+  directory test-fixture correction
+  (`635c76c4c8da8305537287d939770b0a4efdd3fd`).
+- **Clean-environment evidence:** Windows x64 / CPython 3.13.13 resolved the
+  14 pinned runtime packages, including iwfm-io 2.15.2; Ruff 0.14.3 was
+  verified separately as the development tool. The L3.1b candidate reproduced
+  the accepted adapter SQLite snapshot byte-for-byte (219,484,160 bytes;
+  SHA-256 `f49d467f33d514f743f611caf6ecc5911270da0afc5355d3ebdda36bc78e656c`)
+  and reproduced its manifest exactly. The clean-environment run establishes
+  reproducibility for this controlled case, not scientific correctness or
+  compatibility with other Python versions and operating systems.
+- **Formatting evidence:** L3.1c aligned Ruff 0.14.3 formatting to 100 columns,
+  double quotes, spaces, and LF. AST, comments, encodings, and tests were
+  verified; formatting was committed separately from dependency changes.
+- **Hosted CI evidence:** GitHub-hosted CI run
+  [#2](https://github.com/craig-DWR/iwfm-land-use-viewer/actions/runs/47761953007)
+  succeeded on commit `635c76c4c8da8305537287d939770b0a4efdd3fd` in 1 minute
+  51 seconds. Dependency installation, environment and exact-pin checks,
+  `pip check`, formatting, and the maintained test suite all passed. The job
+  log confirms 85 tests and no skips. Run #1 exposed two failures caused by
+  Windows short-path aliases in temporary test directories. The common fixture
+  path was resolved in L3.1d.1; local reproduction confirmed both failures
+  before the correction and both tests passing afterward. The fix preserved
+  assertions and production path behavior.
+- **Scope and qualification:** Tests use synthetic fixtures; CI does not read
+  operational model inputs, build viewers, or perform the numerical
+  regression. The L3.1b regression verifies reproducibility, not scientific
+  correctness. Neither result establishes release readiness, external-user
+  acceptance, or compatibility beyond the tested Windows environment.
+- **Acceptance and status:** LU-02 is closed following independent review and
+  successful hosted CI. Keep `requirements.txt` for direct runtime
+  dependencies, `constraints.txt` for the tested runtime closure, and
+  `requirements-dev.txt` for development tools. Retain the controlled
+  dependency-upgrade procedure in
+  [CONTRIBUTING.md](../CONTRIBUTING.md#install-and-run-tests), synthetic-only
+  fixtures, minimal workflow permissions, full-SHA-pinned actions, and explicit
+  browser/skipped-test reporting where applicable. JavaScript/browser
+  verification remains in LU-11. Add lint gates only if justified; do not
+  change build behavior or automatically adopt diversion Python/package
+  versions. The diversion test count is not a target.
 
 ### LU-03 — Shared presentation settings and design tokens
 
@@ -135,19 +141,25 @@ baseline reproduction and its own compatibility checks.
   latter; common styles are embedded in the [shared template](../viewer_assets/base.html).
 - **Dependencies and uncertainty:** Coordinate with diversion Stage 5 and
   LU-12. The [interface standard](viewer-interface-standard.md#12-configurable-design-system)
-  sets the direction; the token schema is not yet approved.
-- **Preliminary acceptance:** Coordinate saved project JSON conventions as
-  diversion's configuration work proceeds. Separate model configuration,
-  descriptive dataset metadata, and presentation settings; record structured
-  dataset identity and development/release status, and validate configuration
-  strictly. Align common keys, path resolution, metadata responsibilities,
-  and portable provenance through joint review, without deciding literal
-  field names or schemas in this task. Alignment is bidirectional: preserve
-  useful existing land-use configuration capabilities rather than assuming
-  diversion conventions supersede them. Show that a shared map boundary
-  color can be changed through configuration alone, followed by rebuilding
-  and visual checks in both imagery modes. Keep readers, category
-  identities/colors, and technical results unchanged.
+  sets the direction; no new schema or design token is approved here.
+- **Preliminary acceptance:** Before implementation, assess a saved-project
+  convention with an independent integer schema version; structured dataset
+  identity (`model`, `dataset_id`, `version_label`, `status`, and optional
+  `status_note`); and statuses `development`, `release`,
+  `historical-reference`, and `unspecified`. Assess explicit input file roles,
+  an optional model directory, relative model-directory paths based at the
+  project configuration, relative input paths based at the model directory
+  when supplied and otherwise at the configuration, and relative output paths
+  based at the configuration. Validate unknown and unsupported settings
+  strictly. Keep operational configurations out of Git and tracked examples
+  placeholder-only. Preserve the land-use project schema version 1 and its
+  separate presentation configuration capabilities. Require an explicit
+  compatibility and migration assessment before any schema change. Distinguish
+  project-configuration path resolution from IWFM's internal referenced-file
+  semantics. Align literal schema details only after owner review. Show that a
+  shared map boundary color can be changed through configuration alone,
+  followed by rebuilding and visual checks in both imagery modes. Keep
+  readers, category identities/colors, and technical results unchanged.
 
 ### LU-04 — Repository and generated-artifact safeguards
 
@@ -162,6 +174,14 @@ baseline reproduction and its own compatibility checks.
   for assignment order and PowerShell syntax without running a build.
 - **Ongoing safeguard:** Files with other names can still be added
   accidentally. Ignore rules do not replace file-by-file staging review.
+- **Potential follow-up (not reopened):** The one-command project builder
+  protects its final HTML using temporary export and explicit overwrite
+  handling, but lower-level snapshot building, standalone HTML export, and
+  static-site export have different overwrite behavior. Assess whether the
+  resulting collision, alias, partial-publication, or prior-output-loss risks
+  warrant a bounded follow-up before reopening LU-04. Do not imply that
+  existing behavior is a fully atomic multi-artifact transaction, and do not
+  reopen this closed item automatically.
 
 ### LU-05 — IWFM package compatibility, public readers, and private API dependency review
 
@@ -178,7 +198,13 @@ baseline reproduction and its own compatibility checks.
   using synthetic edge cases and the approved reference. Record actual
   installed reader versions and portable input-hash provenance. Document
   compatibility, retained workarounds, and actionable diagnostics before
-  recommending any reader or package change.
+  recommending any reader or package change. Assess distinct project and
+  presentation schema versions, explicit input roles, working-directory
+  semantics for relative IWFM references, actual runtime reader/dependency
+  versions, and portable source-file identities. Keep portable build/export
+  provenance separate from the runtime manifest unless a reviewed requirement
+  demonstrates otherwise. Preserve standalone export from an existing SQLite
+  snapshot without requiring original IWFM inputs.
 
 ### LU-06 — Clean-environment and external-user acceptance
 
@@ -246,7 +272,11 @@ baseline reproduction and its own compatibility checks.
   for the frozen input set—is evidence of parity for that case, not proof
   that either path is unnecessary. Complete an independent compatibility
   and migration assessment before retiring either path. Neither path is
-  presumed removable.
+  presumed removable. Preserve the ability to export a standalone viewer
+  from an existing SQLite snapshot independently of the original IWFM inputs.
+  Evaluate output protections across both paths without automatically
+  importing a different viewer's rollback semantics or claiming atomic
+  multi-file publication.
 
 ### LU-10 — Targeted Python maintainability improvements
 
@@ -280,7 +310,14 @@ baseline reproduction and its own compatibility checks.
   synthetic-only fixtures, and clear reporting of browser availability or
   skipped tests. Do not impose diversion's 160-test count as a target. Keep
   standalone HTML and preserve its technical results; do not introduce a
-  frontend toolchain merely to reformat source.
+  frontend toolchain merely to reformat source. Include focused failure
+  injection for authorized output-publication changes: input/configuration/
+  output collisions and aliases (including hard links), unique temporary
+  paths, explicit overwrite, failures between related outputs, prior-output
+  preservation, and ordinary-failure rollback where appropriate. Treat a
+  retained snapshot as independently useful if later HTML export fails. These
+  checks do not promise recovery from abrupt termination or a fully atomic
+  multi-file transaction.
 
 ### LU-12 — Interface, version metadata, charts, accessibility, and export alignment
 
@@ -295,12 +332,28 @@ baseline reproduction and its own compatibility checks.
   styles, chart readouts, and export conventions where applicable. Show
   distinct software, interface, dataset, and schema version information and
   structured dataset identity/development-release status in the appropriate
-  interface or provenance records. Coordinate saved project configuration,
-  descriptive metadata, presentation settings, and portable provenance
-  (including actual reader versions and input hashes) with diversion Stage 5
-  as its configuration conventions evolve. Keep repositories independently
-  buildable and configuration meanings separate. Check focus, keyboard
-  operation, and readable status messages without changing technical meaning.
+  interface or provenance records. Assess separate portable build and export
+  provenance with an independent `report_schema_version`; a `declared_dataset`
+  that distinguishes staff declarations from verified technical facts; input
+  file records (`filename`, `model_relative_path`, `bytes`, `sha256`); hashes
+  for project configuration, presentation configuration, and viewer template;
+  effective build settings and UTC timestamp; actual Git revision,
+  `uncommitted_changes`, and `revision_status`; actual installed reader and
+  dependency versions; generated artifact hashes computed from written bytes;
+  and technical validation results and warnings. Omit automatically
+  generated absolute private paths, but review user-supplied text and filenames
+  explicitly for distribution because hashes do not redact them. Keep
+  execution-specific provenance out of the application runtime manifest
+  unless required by a reviewed technical need; avoid self-referential hashes
+  and unnecessary nondeterministic changes to generated artifacts. Preserve
+  standalone export from an existing SQLite snapshot without original IWFM
+  inputs. Coordinate saved project configuration, descriptive metadata,
+  presentation settings, and portable provenance with diversion Stage 5, but
+  require a dedicated compatibility and architecture assessment before
+  implementation. Keep repositories independently buildable and configuration
+  meanings separate. Check focus, keyboard operation, and readable status
+  messages without changing technical meaning. The exact provenance-report
+  architecture remains subject to project-owner approval.
 
 ### LU-13 — Release, licensing, technical documentation, and maintenance practices
 
@@ -317,4 +370,7 @@ baseline reproduction and its own compatibility checks.
   results, and maintenance responsibilities. Explain technical
   interpretation, online imagery dependencies, data-sharing limits, and that
   owner acceptance of the historical reference is not external-release
-  acceptance or accessibility certification.
+  acceptance or accessibility certification. Include a distribution review
+  for user-supplied dataset declarations, free-text notes, filenames, and
+  metadata; portable hashes and omission of generated absolute paths do not
+  by themselves establish that user-supplied content is safe to distribute.
