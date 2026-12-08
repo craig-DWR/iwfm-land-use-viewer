@@ -13,6 +13,8 @@ untracked, and relevant ignored files. Confirm the intended workstream; stop and
 report an unexpected state rather than switching checkouts or disturbing
 unrelated work. Keep changes small and distinguish behavior-preserving work
 from intentional technical changes. A proposed improvement is not approval.
+Follow the [development execution protocol](docs/execution-protocol.md) for
+authorized autonomy, package review, verification, and Git closeout.
 
 ## Standards and technical integrity
 

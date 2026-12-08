@@ -12,6 +12,9 @@ show how to separate source, inputs, and outputs.
 Follow [AGENTS.md](AGENTS.md) for repository instructions. The two shared
 standards below are unmodified local copies from `craig-DWR/iwfm-diversion-viewer`
 at source commit `b97efb8a1a0761b64315aa8b8d3d729742dcd4fc`.
+The [development execution protocol](docs/execution-protocol.md) explains
+authorized implementation autonomy, package review, verification, and
+closeout expectations.
 
 | Local standard | Version | Last change in the source repository |
 |---|---|---|

@@ -25,6 +25,32 @@ Stage names are coordination points, not approvals. Keep both repositories
 independently buildable; do not add shared runtime dependencies, require a
 common mapping library, or introduce a common application framework.
 
+### Accepted cross-viewer references and leadership
+
+- **Diversion safe rendering and template integrity:** Stage 4E.5 was accepted
+  at commit
+  [`f5e98e3`](https://github.com/craig-DWR/iwfm-diversion-viewer/commit/f5e98e33d6900cb984021b761da3f4e032e5bafc).
+  The owner reported 302 maintained tests, including 15 JavaScript tests,
+  and a controlled experiment using Leaflet 1.9.4. The requested
+  [CROSS_VIEWER_HANDOFF.md](https://github.com/craig-DWR/iwfm-diversion-viewer/blob/f5e98e33d6900cb984021b761da3f4e032e5bafc/CROSS_VIEWER_HANDOFF.md)
+  could not be retrieved through configured GitHub access during this
+  closeout; the summary here records only acceptance information supplied by
+  the project owner.
+- **Diversion shared visual foundation:** Stage 5A was technically and
+  visually accepted by the owner, with successful hosted CI, at commit
+  [`afff2cb`](https://github.com/craig-DWR/iwfm-diversion-viewer/commit/afff2cbf7d33119dce78cbbc11b156b967caf626).
+- **Shared-component leadership:** Diversion leads semantic design tokens,
+  header and typography, About and dataset information, and standardized
+  export conventions. Land use leads map navigation and appearance,
+  descriptive subbasin names and boundary presentation, and chart styling
+  and hover conventions. Each viewer leads its own domain-specific
+  functionality. The repositories remain independent, with no common runtime
+  dependency or lockstep development requirement.
+- Diversion Stage 5B may proceed using the existing land-use map
+  implementation and Viewer Interface Standard v1.0. Reconcile shared
+  conventions later using reviewed examples and an integrated interface
+  assessment.
+
 The project owner reports that diversion Stage 4E.2b.2 completed with its
 first GitHub-hosted CI run passing 160 tests, including seven JavaScript
 tests. This is an implementation precedent, not an independently verified
@@ -52,12 +78,12 @@ adopting any of these conventions.
 | LU-07 | Shared development standards and repository instructions | High | L2 | Closed, December 6, 2026 |
 | LU-08 | Targeted technical correctness review | High | Early L3 | Closed, December 7, 2026 |
 | LU-09 | Legacy input-reader retirement and adapter consolidation | Medium–High | L3 | Closed, December 7, 2026 |
-| LU-10 | Targeted Python maintainability improvements | Medium | L3 | Open |
+| LU-10 | Targeted Python maintainability improvements | Medium | L3 | Closed, December 8, 2026 |
 | LU-11 | JavaScript maintainability and automated browser verification | Medium–High | L2 baseline / L4 implementation | Open |
 | LU-12 | Interface, version metadata, charts, accessibility, and export alignment | Medium–High | L4 / diversion Stage 5 | Open |
 | LU-13 | Release, licensing, technical documentation, and maintenance practices | High before release | L5 | Open |
 
-**Status count:** 7 closed, 6 open.
+**Status count:** 8 closed, 5 open.
 
 ### LU-01 — Controlled historical regression reference
 
@@ -150,6 +176,14 @@ adopting any of these conventions.
   all new workflows. Address explicit ZoneBudget file selection and
   consequential model-specific defaults with LU-12. Do not silently
   generalize C2VSimFG-specific defaults to other IWFM models.
+- **Cross-viewer design-token acceptance:** Adapt diversion's accepted
+  semantic design-token architecture where compatible. Validate versioned
+  token assets and compatible local overrides in rendered features. Keep
+  shared styling, model-specific presentation, and technical configuration
+  conceptually separate; preserve explicit model-specific defaults and
+  compatibility assessments. For styling-only changes, verify technical
+  payload and geometry equivalence. Treat configuration-derived descriptive
+  text as literal data.
 - **Preliminary acceptance:** Before implementation, assess a saved-project
   convention with an independent integer schema version; structured dataset
   identity (`model`, `dataset_id`, `version_label`, `status`, and optional
@@ -548,7 +582,7 @@ adopting any of these conventions.
   review compared three coordinates using pyproj from EPSG:26910 to
   EPSG:3857, with a maximum discrepancy of about 0.000125 m. Do not add
   pyproj as a project dependency.
-- **L3.5c.3 implementation (owner-authorized; awaiting independent review):**
+- **L3.5c.3 implementation (owner-authorized and independently accepted):**
   M04 separates active-period selection, geometry responses, map calculation,
   element-ID parsing and selection responses, and element/subregion/zone
   histories from the HTTP handler. The handler retains the routes, query
@@ -574,9 +608,42 @@ adopting any of these conventions.
   `python -S` deployment tests; Ruff formatting passed for all 20 Python
   files and `git diff --check` passed. No operational snapshot was rebuilt.
   Verification records and logs are retained outside the repository.
-- **Remaining work:** L3.5d final verification, independent review, and LU-10
-  closeout. A01 is owner-approved and implemented. M08–M13 remain deferred
-  to their recorded workstreams.
+- **L3.5d.1 accepted implementation commit:** Commit
+  [`e80175b`](https://github.com/craig-DWR/iwfm-land-use-viewer/commit/e80175bd25082aa218e83ea16b72ec16973d0101),
+  parent `95a17321bed6ec0c0f961c3ee16635f3121f095f`, contains the accepted
+  c.3 source and tests and c.3 register update. The four committed paths were
+  verified against the accepted c.3 review package. Its supplemental
+  HTTP evidence ZIP was independently accepted; recomputation confirmed 198
+  matching response records, status totals 120/70/8, all four scenarios and
+  both imagery modes, and unchanged snapshot identities before and after
+  serving and between phases. The operational database identity matched the
+  accepted reference. An independent reviewer also verified identical
+  status and response bodies for 500- and 501-ID selection requests in both
+  imagery modes.
+- **Hosted implementation CI:** GitHub Actions
+  [run #5](https://github.com/craig-DWR/iwfm-land-use-viewer/actions/runs/48020211097)
+  succeeded on `main` at
+  `e80175bd25082aa218e83ea16b72ec16973d0101` (run ID `48020211097`, job ID
+  `147319157148`). Windows 2025 / CPython 3.13.13 x64, pinned dependency
+  installation and verification, dependency integrity (`pip check`), and
+  Ruff 0.14.3 formatting all passed. Ruff reported 20 files already
+  formatted. The complete maintained suite ran 110 tests and reported `OK`,
+  with no failures, errors, or skipped tests.
+- **LU-10 closeout (Closed, December 8, 2026):** M01–M07 are complete and
+  independently accepted in L3.5c.1
+  (`9a756da8d52921e8869950062fc8dd5e96062dfe`), L3.5c.2
+  (`95a17321bed6ec0c0f961c3ee16635f3121f095f`), and L3.5c.3
+  (`e80175bd25082aa218e83ea16b72ec16973d0101`). Owner-approved A01 is
+  implemented and accepted. Synthetic snapshot and export comparisons,
+  the controlled adapter regression against the accepted operational
+  database, the c.3 HTTP comparison, and the independent selection-boundary
+  checks are recorded above. The existing `python -S` deployment checks
+  preserve standard-library-only snapshot serving. The fixed coordinate
+  regression expectations remain qualified as not independently validating
+  the transform; the separate pyproj comparison and its limitation are
+  recorded above. M08–M13 remain deferred to LU-03, LU-11, LU-12, and LU-13
+  and their recorded workstreams; no broad compatibility, scientific
+  correctness, or external-release claim is implied.
 - **Preliminary acceptance:** Make small changes with clear responsibilities,
   traceable units and conventions, and focused tests. Follow Coding and
   Maintainability Standard v1.1 and apply Ruff 0.14.3 formatting with its
@@ -593,7 +660,10 @@ adopting any of these conventions.
   inspect rendered source but do not exercise browser interactions.
 - **Dependencies and uncertainty:** Identify representative interaction
   checks alongside the L2 baseline (LU-01); implement focused browser checks
-  with L4 work (LU-03/LU-12). Browser tooling and CI scope are not yet decided.
+  with L4 work (LU-03/LU-12). The diversion viewer experienced local Edge
+  headless shutdown instability while Chrome completed repeated runs. Do not
+  change land-use browser infrastructure on that basis; select and verify
+  tooling for this repository on its own merits.
 - **Preliminary acceptance:** Record baseline interactions, then exercise
   selection, charts, exports, and imagery controls in both imagery modes
   with updated code. Maintain appropriate JavaScript and browser checks,
@@ -607,7 +677,18 @@ adopting any of these conventions.
   preservation, and ordinary-failure rollback where appropriate. Treat a
   retained snapshot as independently useful if later HTML export fails. These
   checks do not promise recovery from abrupt termination or a fully atomic
-  multi-file transaction.
+  multi-file transaction. Establish meaningful browser regression coverage
+  before extensive presentation changes. Treat model- and
+  configuration-derived descriptions as literal data, preferring
+  `textContent`, DOM properties, and context-specific escaping. Where
+  appropriate, give Leaflet tooltip APIs DOM elements containing literal text.
+  Preserve punctuation, Unicode, and markup-like characters; prevent template
+  substitutions from reinterpreting previously inserted data. Validate
+  required template targets and expected occurrence counts, and preserve safe
+  embedded-JSON encoding with exact data round trips. Add meaningful synthetic
+  Python and JavaScript regression tests and verify applicable behavior in
+  local serving, standalone HTML, and static export in both imagery modes.
+  Consider actual Leaflet verification where consequential.
 - **Restricted-coverage export check (owner direction, December 7, 2026):**
   When standalone exports can cover less than the full snapshot period (see
   LU-12), verify that a standalone viewer with restricted historical coverage
@@ -648,6 +729,21 @@ adopting any of these conventions.
   meanings separate. Check focus, keyboard operation, and readable status
   messages without changing technical meaning. The exact provenance-report
   architecture remains subject to project-owner approval.
+- **Cross-viewer interface acceptance:** Use accepted diversion Stage 5A as
+  the shared visual-foundation reference. Assess a dataset-aware header and
+  responsive About panel; distinct dataset, software, interface,
+  configuration, and design-token versions; and actual coverage, build
+  revision, and dirty-state information when known. Verify accessible labels,
+  keyboard focus, selection and pressed states, and safe rendering of
+  descriptive metadata. Show descriptive subbasin names alongside official
+  identifiers and follow land-use-led map-navigation and boundary
+  conventions. Align chart-hover labels, colors, units, precision, and
+  missing-data presentation. Adapt diversion-led standardized exports and
+  consider spreadsheet formula interpretation if free-text CSV fields are
+  introduced. Preserve comprehensive historical SQLite coverage and
+  independently configurable narrower standalone export periods. Complete
+  the dedicated configuration and portable-provenance architecture
+  assessment before consequential implementation.
 - **Snapshot and export periods (owner direction, December 7, 2026):**
   Evaluate separating the SQLite snapshot coverage period from the standalone
   HTML export period. The intended workflow is to build a comprehensive
@@ -685,3 +781,20 @@ adopting any of these conventions.
   instructions for external IWFM modelers. Include a generic example
   configuration or tutorial that does not depend on C2VSimFG-specific
   application assumptions.
+- **Integrated release acceptance:** Include an integrated cross-viewer
+  interface assessment and final safe-rendering and template-integrity
+  verification. Address accessibility, licensing, external-modeler
+  documentation, distribution review, and maintenance responsibilities
+  before release.
+
+## L4 planning recommendation (not implementation authorization)
+
+The proposed sequence is L4.1 browser verification and safe-rendering
+foundation; L4.2 configuration and shared visual foundation; L4.3 maps,
+geographic controls, and chart presentation; and L4.4 export capabilities and
+integrated interface acceptance. Before implementation, complete one
+consolidated architecture and sequencing assessment that considers accepted
+diversion Stage 5A, relevant accepted Stage 5B developments available at that
+time, and the existing land-use architecture. Adjust package boundaries
+through that assessment rather than combining unrelated changes. This
+recommendation does not authorize L4 implementation.
