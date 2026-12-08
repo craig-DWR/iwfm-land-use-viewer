@@ -716,6 +716,181 @@ def build(args: argparse.Namespace, *, imagery: str) -> None:
     )
 
 
+def active_periods_for_year(manifest: dict, year: int) -> dict[str, str]:
+    """Choose each source's endpoint for the July 1 map date within common coverage."""
+    map_query_date = f"{year}-07-01"
+    active_periods = {}
+    for source, endpoints in manifest["dates"].items():
+        interval_end = period_end_for_day(endpoints, map_query_date)
+        if not interval_end or not manifest["start_year"] <= year <= manifest["last_year"]:
+            raise ValueError(f"No {source} input coverage for {map_query_date}")
+        active_periods[source] = interval_end
+    return active_periods
+
+
+def geometry_response(connection: sqlite3.Connection) -> list[dict]:
+    """Return element IDs, geographic assignments, and stored vertices for the map."""
+    return [
+        {"id": element_id, "region": region_id, "subbasin": zone_id, "xy": json.loads(vertices)}
+        for element_id, region_id, zone_id, vertices in connection.execute(
+            "SELECT id,region,subbasin,xy FROM elements"
+        )
+    ]
+
+
+def map_response(
+    connection: sqlite3.Connection,
+    manifest: dict,
+    active_periods: dict[str, str],
+    codes: list[str],
+    mode: str,
+    percent: bool,
+) -> dict:
+    """Calculate element, subregion, or zone maps from stored acreage vectors."""
+    if mode not in ("element", "region", "subbasin"):
+        raise ValueError("Unknown mode")
+    if mode == "subbasin" and not manifest["subbasins"]:
+        raise ValueError("No subbasin zone file in snapshot")
+    if not codes or any(
+        code not in [code for source_codes in manifest["codes"].values() for code in source_codes]
+        for code in codes
+    ):
+        raise ValueError("Unknown map category")
+    values_by_group = {}
+    group_field = {"element": "id", "region": "region", "subbasin": "subbasin"}[mode]
+    acres_by_group = (
+        dict(
+            connection.execute(
+                f"SELECT {group_field},SUM(acres) FROM elements GROUP BY {group_field}"
+            )
+        )
+        if percent
+        else {}
+    )
+    for source, interval_end in active_periods.items():
+        category_indices = [
+            manifest["codes"][source].index(code)
+            for code in codes
+            if code in manifest["codes"][source]
+        ]
+        if not category_indices:
+            continue
+        category_count = len(manifest["codes"][source])
+        vector_format = "<" + ("f" if mode == "element" else "d") * category_count
+        table, field = {
+            "element": ("areas", "element"),
+            "region": ("region_areas", "region"),
+            "subbasin": ("subbasin_areas", "subbasin"),
+        }[mode]
+        for group_id, blob in connection.execute(
+            f"SELECT {field},vals FROM {table} WHERE source=? AND effective=?",
+            (source, interval_end),
+        ):
+            vector = struct.unpack(vector_format, blob)
+            values_by_group[group_id] = values_by_group.get(group_id, 0) + sum(
+                vector[index] for index in category_indices
+            )
+    if percent:
+        values_by_group = {
+            group_id: 100 * value / acres_by_group[group_id] if acres_by_group[group_id] else 0
+            for group_id, value in values_by_group.items()
+        }
+    return {"values": values_by_group, "effective": active_periods}
+
+
+def selected_element_ids(raw_ids: str) -> list[int]:
+    """Parse, deduplicate, and sort element IDs, enforcing the 500-element limit."""
+    element_ids = sorted(set(int(value) for value in raw_ids.split(",")))
+    if not element_ids or len(element_ids) > MAX_SELECTED_ELEMENTS:
+        raise ValueError(f"Select between 1 and {MAX_SELECTED_ELEMENTS} elements")
+    return element_ids
+
+
+def selection_response(
+    connection: sqlite3.Connection,
+    manifest: dict,
+    active_periods: dict[str, str],
+    element_ids: list[int],
+) -> dict:
+    """Return selected-element acreage totals, independent source histories, and periods."""
+    placeholders = ",".join("?" for _ in element_ids)
+    count, acres = connection.execute(
+        f"SELECT COUNT(*),SUM(acres) FROM elements WHERE id IN ({placeholders})",
+        element_ids,
+    ).fetchone()
+    if count != len(element_ids):
+        raise ValueError("Unknown element in selection")
+    series = {}
+    for source, codes in manifest["codes"].items():
+        category_count = len(codes)
+        vector_format = "<" + "f" * category_count
+        totals = {}
+        for interval_end, blob in connection.execute(
+            f"SELECT effective,vals FROM areas WHERE source=? AND element IN ({placeholders}) ORDER BY effective",
+            (source, *element_ids),
+        ):
+            values = totals.setdefault(interval_end, [0.0] * category_count)
+            for index, value in enumerate(struct.unpack(vector_format, blob)):
+                values[index] += value
+        series[source] = [
+            {"effective": interval_end, "values": values}
+            for interval_end, values in sorted(totals.items())
+        ]
+    return {
+        "ids": element_ids,
+        "acres": acres,
+        "count": count,
+        "series": series,
+        "periods": input_periods(manifest, active_periods),
+    }
+
+
+def group_history_response(
+    connection: sqlite3.Connection,
+    manifest: dict,
+    active_periods: dict[str, str],
+    kind: str,
+    group_id: int,
+) -> dict:
+    """Return one element, subregion, or zone history with its map-year periods."""
+    is_region = kind == "region"
+    is_subbasin = kind == "subbasin"
+    field = "subbasin" if is_subbasin else "region" if is_region else "id"
+    row = connection.execute(
+        f"SELECT MIN(region),SUM(acres),COUNT(*) FROM elements WHERE {field}=?",
+        (group_id,),
+    ).fetchone()
+    if not row or not row[2]:
+        raise ValueError("Unknown selection")
+    series = {}
+    for source in manifest["codes"]:
+        category_count = len(manifest["codes"][source])
+        vector_format = "<" + ("f" if not (is_region or is_subbasin) else "d") * category_count
+        table, key = (
+            ("subbasin_areas", "subbasin")
+            if is_subbasin
+            else ("region_areas", "region")
+            if is_region
+            else ("areas", "element")
+        )
+        series[source] = [
+            {"effective": interval_end, "values": struct.unpack(vector_format, blob)}
+            for interval_end, blob in connection.execute(
+                f"SELECT effective,vals FROM {table} WHERE source=? AND {key}=? ORDER BY effective",
+                (source, group_id),
+            )
+        ]
+    return {
+        "id": group_id,
+        "region": f"Subregion {row[0]}",
+        "name": zone_display_name(manifest, group_id) if is_subbasin else None,
+        "acres": row[1],
+        "count": row[2],
+        "series": series,
+        "periods": input_periods(manifest, active_periods),
+    }
+
+
 def serve(args: argparse.Namespace, *, imagery: str) -> None:
     """Serve an existing snapshot to a browser at ``http://127.0.0.1:<port>/``.
 
@@ -734,16 +909,8 @@ def serve(args: argparse.Namespace, *, imagery: str) -> None:
     html = render_viewer(imagery=imagery)
 
     @lru_cache(maxsize=100)
-    def chosen(year):
-        """Map each source to its stored endpoint for the July 1 query date of ``year``."""
-        t = f"{year}-07-01"
-        found = {}
-        for s, ds in manifest["dates"].items():
-            end = period_end_for_day(ds, t)
-            if not end or not manifest["start_year"] <= year <= manifest["last_year"]:
-                raise ValueError(f"No {s} input coverage for {t}")
-            found[s] = end
-        return found
+    def chosen(year: int) -> dict[str, str]:
+        return active_periods_for_year(manifest, year)
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -757,156 +924,34 @@ def serve(args: argparse.Namespace, *, imagery: str) -> None:
                 conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
                 try:
                     if u.path == "/api/geometry":
-                        return self.send_json(
-                            [
-                                {
-                                    "id": i,
-                                    "region": r,
-                                    "subbasin": b,
-                                    "xy": json.loads(xy),
-                                }
-                                for i, r, b, xy in conn.execute(
-                                    "SELECT id,region,subbasin,xy FROM elements"
-                                )
-                            ]
-                        )
+                        return self.send_json(geometry_response(conn))
                     if u.path == "/api/map":
                         year = int(q["year"][0])
                         active = chosen(year)
                         codes = q["codes"][0].split(",")
                         pct = q.get("percent", ["0"])[0] == "1"
                         mode = q.get("mode", ["element"])[0]
-                        if mode not in ("element", "region", "subbasin"):
-                            raise ValueError("Unknown mode")
-                        if mode == "subbasin" and not manifest["subbasins"]:
-                            raise ValueError("No subbasin zone file in snapshot")
-                        if not codes or any(
-                            c not in [c for cs in manifest["codes"].values() for c in cs]
-                            for c in codes
-                        ):
-                            raise ValueError("Unknown map category")
-                        result = {}
-                        group_field = {
-                            "element": "id",
-                            "region": "region",
-                            "subbasin": "subbasin",
-                        }[mode]
-                        acres = (
-                            dict(
-                                conn.execute(
-                                    f"SELECT {group_field},SUM(acres) FROM elements GROUP BY {group_field}"
-                                )
-                            )
-                            if pct
-                            else {}
+                        return self.send_json(
+                            map_response(conn, manifest, active, codes, mode, pct)
                         )
-                        for s, d in active.items():
-                            indices = [
-                                manifest["codes"][s].index(c)
-                                for c in codes
-                                if c in manifest["codes"][s]
-                            ]
-                            if not indices:
-                                continue
-                            n = len(manifest["codes"][s])
-                            fmt = "<" + ("f" if mode == "element" else "d") * n
-                            table, field = {
-                                "element": ("areas", "element"),
-                                "region": ("region_areas", "region"),
-                                "subbasin": ("subbasin_areas", "subbasin"),
-                            }[mode]
-                            for eid, blob in conn.execute(
-                                f"SELECT {field},vals FROM {table} WHERE source=? AND effective=?",
-                                (s, d),
-                            ):
-                                v = struct.unpack(fmt, blob)
-                                result[eid] = result.get(eid, 0) + sum(v[i] for i in indices)
-                        if pct:
-                            result = {
-                                i: 100 * v / acres[i] if acres[i] else 0 for i, v in result.items()
-                            }
-                        return self.send_json({"values": result, "effective": active})
                     if u.path == "/api/elements":
-                        ids = sorted(set(int(x) for x in q["ids"][0].split(",")))
-                        if not ids or len(ids) > MAX_SELECTED_ELEMENTS:
-                            raise ValueError("Select between 1 and 500 elements")
+                        ids = selected_element_ids(q["ids"][0])
                         year = int(q["year"][0])
                         active = chosen(year)
-                        placeholders = ",".join("?" for _ in ids)
-                        count, acres = conn.execute(
-                            f"SELECT COUNT(*),SUM(acres) FROM elements WHERE id IN ({placeholders})",
-                            ids,
-                        ).fetchone()
-                        if count != len(ids):
-                            raise ValueError("Unknown element in selection")
-                        series = {}
-                        for s, codes in manifest["codes"].items():
-                            n = len(codes)
-                            fmt = "<" + "f" * n
-                            totals = {}
-                            for d, blob in conn.execute(
-                                f"SELECT effective,vals FROM areas WHERE source=? AND element IN ({placeholders}) ORDER BY effective",
-                                (s, *ids),
-                            ):
-                                values = totals.setdefault(d, [0.0] * n)
-                                for i, v in enumerate(struct.unpack(fmt, blob)):
-                                    values[i] += v
-                            series[s] = [
-                                {"effective": d, "values": values}
-                                for d, values in sorted(totals.items())
-                            ]
-                        periods = input_periods(manifest, active)
-                        return self.send_json(
-                            {
-                                "ids": ids,
-                                "acres": acres,
-                                "count": count,
-                                "series": series,
-                                "periods": periods,
-                            }
-                        )
+                        return self.send_json(selection_response(conn, manifest, active, ids))
                     if u.path.startswith(("/api/element/", "/api/region/", "/api/subbasin/")):
-                        eid = int(u.path.rsplit("/", 1)[1])
+                        group_id = int(u.path.rsplit("/", 1)[1])
                         year = int(q["year"][0])
                         active = chosen(year)
-                        is_region = u.path.startswith("/api/region/")
-                        is_subbasin = u.path.startswith("/api/subbasin/")
-                        field = "subbasin" if is_subbasin else "region" if is_region else "id"
-                        row = conn.execute(
-                            f"SELECT MIN(region),SUM(acres),COUNT(*) FROM elements WHERE {field}=?",
-                            (eid,),
-                        ).fetchone()
-                        if not row or not row[2]:
-                            raise ValueError("Unknown selection")
-                        series = {}
-                        for s in manifest["codes"]:
-                            n = len(manifest["codes"][s])
-                            fmt = "<" + ("f" if not (is_region or is_subbasin) else "d") * n
-                            table, key = (
-                                ("subbasin_areas", "subbasin")
-                                if is_subbasin
-                                else ("region_areas", "region")
-                                if is_region
-                                else ("areas", "element")
-                            )
-                            series[s] = [
-                                {"effective": d, "values": struct.unpack(fmt, b)}
-                                for d, b in conn.execute(
-                                    f"SELECT effective,vals FROM {table} WHERE source=? AND {key}=? ORDER BY effective",
-                                    (s, eid),
-                                )
-                            ]
-                        periods = input_periods(manifest, active)
+                        kind = (
+                            "subbasin"
+                            if u.path.startswith("/api/subbasin/")
+                            else "region"
+                            if u.path.startswith("/api/region/")
+                            else "element"
+                        )
                         return self.send_json(
-                            {
-                                "id": eid,
-                                "region": f"Subregion {row[0]}",
-                                "name": zone_display_name(manifest, eid) if is_subbasin else None,
-                                "acres": row[1],
-                                "count": row[2],
-                                "series": series,
-                                "periods": periods,
-                            }
+                            group_history_response(conn, manifest, active, kind, group_id)
                         )
                     self.send_error(404)
                 finally:
@@ -926,14 +971,6 @@ def serve(args: argparse.Namespace, *, imagery: str) -> None:
             b = html.encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(b)))
-            self.end_headers()
-            self.wfile.write(b)
-
-        def send_file(self, path, mime):
-            b = path.read_bytes()
-            self.send_response(200)
-            self.send_header("Content-Type", mime)
             self.send_header("Content-Length", str(len(b)))
             self.end_headers()
             self.wfile.write(b)
@@ -1143,9 +1180,10 @@ def export_web(args: argparse.Namespace, *, imagery: str) -> None:
         raise ValueError("Static API insertion point changed")
     (out / "index.html").write_text(html.replace(old, STATIC_API), encoding="utf-8")
     (out / "README.txt").write_text(
-        "IWFM land use explorer. Upload this directory to an HTTPS static web host, preserving every relative path. Serve index.html at its root. The site contains model input areas; restrict access to authorized viewers. To test locally: python -m http.server 8000 --directory "
-        + str(out)
-        + "\n",
+        "IWFM land use explorer. Upload this directory to an HTTPS static web host, preserving every "
+        "relative path. Serve index.html at its root. The site contains model input areas; restrict "
+        "access to authorized viewers. To test locally, open a terminal in the exported website "
+        "directory and run `python -m http.server 8000`, then open `http://localhost:8000/`.\n",
         encoding="utf-8",
     )
     print(f"Static browser app written to {out}", flush=True)

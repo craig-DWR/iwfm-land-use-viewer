@@ -274,6 +274,28 @@ class SnapshotDeploymentTests(unittest.TestCase):
                     self.manifest["dates"]["urban"],
                 )
 
+    def test_static_export_readme_uses_portable_server_instructions(self):
+        for script, imagery in (
+            (ENTRY_POINTS[0], "current"),
+            (ENTRY_POINTS[1], "historical-naip"),
+        ):
+            with self.subTest(imagery=imagery):
+                static = self.directory / f"static-readme-{imagery}"
+                result = self.run_standard_library(
+                    ROOT / script,
+                    "export-web",
+                    "--output",
+                    self.snapshot,
+                    "--web-output",
+                    static,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                site_readme = (static / "README.txt").read_text(encoding="utf-8")
+                self.assertNotIn(str(static.resolve()), site_readme)
+                self.assertIn("in the exported website directory", site_readme)
+                self.assertIn("python -m http.server 8000", site_readme)
+                self.assertIn("http://localhost:8000/", site_readme)
+
 
 if __name__ == "__main__":
     unittest.main()

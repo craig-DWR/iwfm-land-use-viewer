@@ -514,7 +514,9 @@ adopting any of these conventions.
   All 97 maintained tests, including the `python -S` deployment tests,
   Ruff formatting verification, and `git diff --check` passed. No
   operational snapshot was rebuilt.
-- **L3.5c.2 implementation:** M06 moved shared synthetic input creation into
+- **L3.5c.2 implementation (committed December 7, 2026;
+  `95a17321bed6ec0c0f961c3ee16635f3121f095f`):** M06 moved shared
+  synthetic input creation into
   `tests/synthetic_inputs.py` and removed test-fixture reuse through manually
   constructed `unittest.TestCase` instances. M05 now closes snapshot-build,
   static-export, standalone-export, and read-only zone-test connections when
@@ -540,11 +542,41 @@ adopting any of these conventions.
   input hashes matched before and after the build. Evidence and logs are
   retained outside the repository; no operational data or generated output
   was added to the checkout.
-- **Remaining work:** L3.5c.3 (M04 local API separation), then L3.5d final
-  verification and LU-10 closeout. A01 remains a proposed minor portability
-  and privacy improvement for L3.5c.3, pending owner agreement: the static
-  export `README.txt` currently records the absolute local path of the static
-  output directory. M08–M13 remain deferred to their recorded workstreams.
+- **L3.5c.2 coordinate-test qualification:** The focused coordinate-test
+  values are fixed regression expectations derived from the existing
+  transform; they do not independently validate that transform. Separate
+  review compared three coordinates using pyproj from EPSG:26910 to
+  EPSG:3857, with a maximum discrepancy of about 0.000125 m. Do not add
+  pyproj as a project dependency.
+- **L3.5c.3 implementation (owner-authorized; awaiting independent review):**
+  M04 separates active-period selection, geometry responses, map calculation,
+  element-ID parsing and selection responses, and element/subregion/zone
+  histories from the HTTP handler. The handler retains the routes, query
+  parsing and validation order, HTTP errors, per-server cache, read-only
+  connection lifetime, and response schemas. The unused `Handler.send_file`
+  method was removed after confirming it had no callers. Focused in-memory
+  SQLite tests cover independent source intervals, map-year values,
+  float32 element and float64 aggregate vectors, acreage percentages,
+  covered-zero values, selection ordering and limits, and history payloads.
+  The project owner approved A01: static-export `README.txt` now gives
+  portable instructions to start `python -m http.server 8000` from the
+  exported website directory and open `http://localhost:8000/`, instead of
+  embedding the absolute output path. A focused regression checks both
+  imagery modes.
+- **L3.5c.3 verification:** Against the saved c2 baseline, all 198 HTTP
+  responses across both entry points and four snapshot scenarios matched in
+  status, raw-body size and hash, parsed JSON hash, and error message.
+  Serving did not change any snapshot file. Both 11-file synthetic static
+  exports retained identical non-README content; their gzip payloads match
+  after decompression. Compressed gzip bytes differ only in timestamp
+  metadata. The README change is intentional and both outputs contain no
+  absolute export path. All 110 maintained tests passed, including
+  `python -S` deployment tests; Ruff formatting passed for all 20 Python
+  files and `git diff --check` passed. No operational snapshot was rebuilt.
+  Verification records and logs are retained outside the repository.
+- **Remaining work:** L3.5d final verification, independent review, and LU-10
+  closeout. A01 is owner-approved and implemented. M08–M13 remain deferred
+  to their recorded workstreams.
 - **Preliminary acceptance:** Make small changes with clear responsibilities,
   traceable units and conventions, and focused tests. Follow Coding and
   Maintainability Standard v1.1 and apply Ruff 0.14.3 formatting with its
