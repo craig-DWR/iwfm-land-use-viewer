@@ -675,8 +675,7 @@ adopting any of these conventions.
   verification required in hosted CI. D03 keys chart values by stable
   category/group identity rather than display labels; labels remain
   presentation-only.
-- **L4.1 accepted implementation (conditional R01–R04 follow-up; hosted CI
-  pending):**
+- **L4.1 implementation and owner-authorized additions:**
   `updateMapLegend` creates text and DOM elements instead of interpolating
   configured labels into `innerHTML`. `prepare_template` validates the
   expected occurrence counts for chart-identity and label-escaping
@@ -708,8 +707,8 @@ adopting any of these conventions.
   configured-label rendering, startup-like template substitution, and chart
   identity defects. These functional checks do not establish full interface
   standard conformance, accessibility, or owner visual acceptance.
-- **L4.1 conditional-acceptance additions (owner-authorized; hosted CI
-  pending):** The existing browser test file now covers shift-click add/remove,
+- **L4.1 conditional-acceptance additions (owner-authorized):** The existing
+  browser test file now covers shift-click add/remove,
   geometry-domain reset, selection clearing, configured overlapping-group
   precedence and exact-once membership, property-like category labels, and
   literal Unicode/quoted/ampersand/markup-like text. A multi-year unconfigured
@@ -741,7 +740,24 @@ adopting any of these conventions.
   1992-10-01 through 1993-10-01. Map pointer-handler checks are not complete
   OS-driven gestures. Geographic modes are exercised, but the interface has
   no separate geographic filter control. Hosted CI and conditional
-  independent acceptance remain pending.
+  independent acceptance were pending at the time of this supplemental local
+  run; see final hosted CI evidence below.
+- **Final L4.1 acceptance and hosted CI (December 8, 2026):** GitHub Actions
+  run [#8](https://github.com/craig-DWR/iwfm-land-use-viewer/actions/runs/48108677569)
+  succeeded on commit
+  `9593056d6b6d2ade0940e16a020e50e7549fc3ed`. On the Windows 2025 runner,
+  dependency installation and integrity checks, environment and exact-pin
+  verification, Ruff formatting, and the complete maintained suite all
+  passed: 118 tests, no skips. The run selected Microsoft Edge
+  158.0.4370.45 and passed all 14 headless browser reports across current and
+  historical-NAIP imagery, configured and unconfigured snapshots, local and
+  exported deployments, and the standalone `file://` case. The preceding
+  run #7 stopped before tests because its PowerShell `--version` preflight
+  treated Edge's nonzero process status as a launch failure despite printing
+  a version banner. The follow-up commit removed that unreliable gate;
+  version output is recorded while actual browser startup and behavior are
+  verified by the headless tests. This completes L4.1 acceptance evidence.
+  LU-11 remains open for its other proposed work; L4.2 has not started.
 - **Preliminary acceptance:** Record baseline interactions, then exercise
   selection, charts, exports, and imagery controls in both imagery modes
   with updated code. Maintain appropriate JavaScript and browser checks,
