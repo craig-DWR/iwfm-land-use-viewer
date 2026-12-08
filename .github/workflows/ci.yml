@@ -73,7 +73,5 @@ jobs:
               Select-Object -First 1
           }
           if (-not $browser) { throw 'Required Chromium-based Microsoft Edge browser was not found.' }
-          & $browser --version
-          if ($LASTEXITCODE -ne 0) { throw 'Could not start Microsoft Edge for headless browser verification.' }
           $env:IWFM_LAND_USE_BROWSER = $browser
           python -B -m unittest discover -s tests -v

@@ -16,6 +16,7 @@ from html.parser import HTMLParser
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 from urllib.error import URLError
 from urllib.request import urlopen
 
@@ -611,6 +612,21 @@ def discover_browsers():
     return browsers
 
 
+def _query_browser_version(name, executable):
+    """Read the browser's version banner; headless tests verify it launches."""
+    result = subprocess.run(
+        [str(executable), "--version"],
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    version = (result.stdout + result.stderr).strip()
+    if not re.search(r"\b\d+(?:\.\d+){2,}\b", version):
+        detail = version or f"process exited with code {result.returncode} without a version"
+        raise RuntimeError(f"Could not query {name} version: {detail}")
+    return version, result.returncode
+
+
 def _instrument_html(html, probe=_BROWSER_PROBE):
     prelude = (
         "<script>window.__browserErrors=[];"
@@ -642,6 +658,25 @@ class _ResultParser(HTMLParser):
     def handle_data(self, data):
         if self._reading:
             self.content.append(data)
+
+
+class BrowserVersionTests(unittest.TestCase):
+    def test_version_banner_is_accepted_when_browser_returns_nonzero(self):
+        result = SimpleNamespace(
+            stdout="Microsoft Edge 158.0.4370.45",
+            stderr="",
+            returncode=1,
+        )
+        with patch.object(subprocess, "run", return_value=result):
+            version, exit_code = _query_browser_version("msedge", Path("msedge.exe"))
+        self.assertEqual(version, "Microsoft Edge 158.0.4370.45")
+        self.assertEqual(exit_code, 1)
+
+    def test_missing_version_banner_is_rejected(self):
+        result = SimpleNamespace(stdout="", stderr="", returncode=0)
+        with patch.object(subprocess, "run", return_value=result):
+            with self.assertRaisesRegex(RuntimeError, "without a version"):
+                _query_browser_version("msedge", Path("msedge.exe"))
 
 
 def _parse_report(document):
@@ -989,19 +1024,13 @@ class BrowserVerificationTests(unittest.TestCase):
 
         versions = []
         for name, executable in cls.browsers:
-            result = subprocess.run(
-                [str(executable), "--version"],
-                capture_output=True,
-                text=True,
-                timeout=15,
-            )
-            if result.returncode:
-                raise RuntimeError(f"Could not query {name} version: {result.stderr.strip()}")
+            version, exit_code = _query_browser_version(name, executable)
             versions.append(
                 {
                     "name": name,
                     "executable": str(executable),
-                    "version": (result.stdout + result.stderr).strip(),
+                    "version": version,
+                    "version_exit_code": exit_code,
                 }
             )
         print("HEADLESS_BROWSER_DISCOVERY " + json.dumps(versions, sort_keys=True))
