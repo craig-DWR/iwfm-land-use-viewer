@@ -396,12 +396,17 @@ def prepare_template(html):
         if html.count(old) != 1:
             raise ValueError(f"Unsupported viewer template marker: {old[:60]}")
         html = html.replace(old, new)
-    html = html.replace("[g.name]", "[g.id||g.name]")
-    html = html.replace(
-        "({name:manifest.labels[code],codes:[code]})",
-        "({id:code,name:manifest.labels[code],codes:[code]})",
-    )
-    html = html.replace("${g.name}", "${htmlText(g.name)}").replace(
-        "${item.name}", "${htmlText(item.name)}"
-    )
+    for marker, replacement, expected in (
+        ("[g.name]", "[g.id||g.name]", 2),
+        (
+            "({name:manifest.labels[code],codes:[code]})",
+            "({id:code,name:manifest.labels[code],codes:[code]})",
+            1,
+        ),
+        ("${g.name}", "${htmlText(g.name)}", 2),
+        ("${item.name}", "${htmlText(item.name)}", 1),
+    ):
+        if html.count(marker) != expected:
+            raise ValueError(f"Unsupported viewer template marker: {marker[:60]}")
+        html = html.replace(marker, replacement)
     return html

@@ -55,5 +55,25 @@ jobs:
       - name: Check Python formatting
         run: python -m ruff format --check --no-cache .
 
-      - name: Run automated tests
-        run: python -B -m unittest discover -s tests -v
+      - name: Require headless Edge and run automated tests
+        run: |
+          $browserCommand = Get-Command msedge.exe -ErrorAction SilentlyContinue |
+            Select-Object -First 1
+          $browser = if ($browserCommand) { $browserCommand.Source } else { $null }
+          if (-not $browser) {
+            $candidates = @()
+            if (${env:ProgramFiles(x86)}) {
+              $candidates += Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application\msedge.exe'
+            }
+            if ($env:ProgramFiles) {
+              $candidates += Join-Path $env:ProgramFiles 'Microsoft\Edge\Application\msedge.exe'
+            }
+            $browser = $candidates |
+              Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
+              Select-Object -First 1
+          }
+          if (-not $browser) { throw 'Required Chromium-based Microsoft Edge browser was not found.' }
+          & $browser --version
+          if ($LASTEXITCODE -ne 0) { throw 'Could not start Microsoft Edge for headless browser verification.' }
+          $env:IWFM_LAND_USE_BROWSER = $browser
+          python -B -m unittest discover -s tests -v

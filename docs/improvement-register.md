@@ -31,11 +31,9 @@ common mapping library, or introduce a common application framework.
   at commit
   [`f5e98e3`](https://github.com/craig-DWR/iwfm-diversion-viewer/commit/f5e98e33d6900cb984021b761da3f4e032e5bafc).
   The owner reported 302 maintained tests, including 15 JavaScript tests,
-  and a controlled experiment using Leaflet 1.9.4. The requested
-  [CROSS_VIEWER_HANDOFF.md](https://github.com/craig-DWR/iwfm-diversion-viewer/blob/f5e98e33d6900cb984021b761da3f4e032e5bafc/CROSS_VIEWER_HANDOFF.md)
-  could not be retrieved through configured GitHub access during this
-  closeout; the summary here records only acceptance information supplied by
-  the project owner.
+  and a controlled experiment using Leaflet 1.9.4. The accepted Stage 5A tree
+  did not contain the requested `CROSS_VIEWER_HANDOFF.md`; no absent or
+  uncommitted handoff is treated as accepted guidance here.
 - **Diversion shared visual foundation:** Stage 5A was technically and
   visually accepted by the owner, with successful hosted CI, at commit
   [`afff2cb`](https://github.com/craig-DWR/iwfm-diversion-viewer/commit/afff2cbf7d33119dce78cbbc11b156b967caf626).
@@ -46,10 +44,17 @@ common mapping library, or introduce a common application framework.
   and hover conventions. Each viewer leads its own domain-specific
   functionality. The repositories remain independent, with no common runtime
   dependency or lockstep development requirement.
-- Diversion Stage 5B may proceed using the existing land-use map
-  implementation and Viewer Interface Standard v1.0. Reconcile shared
-  conventions later using reviewed examples and an integrated interface
-  assessment.
+- **Diversion Stage 5B coordination (owner-provided):** The project owner
+  reports acceptance at
+  [`15097d3`](https://github.com/craig-DWR/iwfm-diversion-viewer/commit/15097d3bcc90dcd17e4f1fe6b5c877f4ad5ddfc9)
+  and identifies `Stage_5B_CROSS_VIEWER_HANDOFF.md` as a separately supplied
+  coordination reference. This records the owner's reference only; the
+  diversion checkout and handoff contents were not independently inspected.
+  Stage 5B may proceed using the existing land-use map and Viewer Interface
+  Standard v1.0. Reconcile the accepted cross-viewer safe-rendering and
+  presentation requirements later using reviewed examples and an integrated
+  interface assessment; this coordination does not establish current
+  land-use conformance or authorize edits to the shared standard.
 
 The project owner reports that diversion Stage 4E.2b.2 completed with its
 first GitHub-hosted CI run passing 160 tests, including seven JavaScript
@@ -664,11 +669,85 @@ adopting any of these conventions.
   headless shutdown instability while Chrome completed repeated runs. Do not
   change land-use browser infrastructure on that basis; select and verify
   tooling for this repository on its own merits.
+- **L4.1 decisions:** D01 retains the custom canvas map and chart without
+  adding Leaflet or a frontend framework. D02 uses Python standard-library
+  test code to drive an installed Chromium-based browser and makes browser
+  verification required in hosted CI. D03 keys chart values by stable
+  category/group identity rather than display labels; labels remain
+  presentation-only.
+- **L4.1 accepted implementation (conditional R01–R04 follow-up; hosted CI
+  pending):**
+  `updateMapLegend` creates text and DOM elements instead of interpolating
+  configured labels into `innerHTML`. `prepare_template` validates the
+  expected occurrence counts for chart-identity and label-escaping
+  substitutions. Standalone export validates its API, startup, and script
+  insertion markers before embedding snapshot data, so user data containing
+  startup-like text is not rewritten. Chart rows store values keyed by
+  technical identity, preserving duplicate labels and a category named
+  `date`. The new browser suite exercises synthetic current and
+  historical-NAIP viewers through local serving, standalone HTML, and static
+  export in Chrome and Edge, including selections, chart readouts, CSV/PNG
+  exports, literal markup-like text, independent source intervals, and
+  missing-versus-zero coverage. A focused regression checks missing and
+  duplicate standalone markers. CI explicitly requires Edge and selects it
+  for the maintained test run.
+- **L4.1 verification evidence:** The locally installed Chrome and Edge
+  passed all 12 browser/deployment/imagery combinations; all four tests in
+  `test_browser_verification.py` passed. All 114 maintained tests passed,
+  including the three snapshot-deployment tests run under `python -S`; Ruff
+  formatting passed for all 21 checked files, and `git diff --check` was
+  clean. In both imagery modes, the baseline and candidate SQLite databases
+  and manifests were byte-identical. Static data files matched after gzip
+  decompression, and standalone non-manifest data blocks were byte-identical.
+  Expected HTML differences are limited to the updated viewer template and
+  the repaired exact standalone-manifest round trip. Static non-HTML exports
+  have identical content; their gzip wrappers differ only in timestamp
+  metadata. The static README is byte-identical. Independent review accepted
+  this baseline; the owner-authorized R01–R04 additions and hosted CI are
+  tracked below. The pre-change browser run reproduced the
+  configured-label rendering, startup-like template substitution, and chart
+  identity defects. These functional checks do not establish full interface
+  standard conformance, accessibility, or owner visual acceptance.
+- **L4.1 conditional-acceptance additions (owner-authorized; hosted CI
+  pending):** The existing browser test file now covers shift-click add/remove,
+  geometry-domain reset, selection clearing, configured overlapping-group
+  precedence and exact-once membership, property-like category labels, and
+  literal Unicode/quoted/ampersand/markup-like text. A multi-year unconfigured
+  snapshot checks built-in grouping, chart values, map percentages, and CSV
+  output. A test-instrumented standalone copy is also opened with `file://`;
+  generated standalone content remains unchanged. The operational reference
+  SQLite identity is recorded outside the repository; no rows or tables were
+  queried.
+- **Stage 5B coordination and future requirements:** The owner-reported
+  acceptance and separately supplied handoff reference are recorded above.
+  Until an integrated land-use assessment is authorized, retain the current
+  map and Viewer Interface Standard v1.0. Future work should evaluate the
+  owner-described safe-rendering and presentation requirements for literal
+  descriptive text, stable category/group identity, map navigation, chart
+  readouts, and exports using reviewed examples. The separately supplied
+  handoff contents were not independently inspected for this record; do not
+  infer implementation details or current land-use conformance from the other
+  viewer's acceptance.
+- **L4.1 supplemental local verification:** Chrome and Edge passed 28 browser
+  runs: 12 configured local/standalone-HTTP/static cases, 12 unconfigured
+  local/standalone-HTTP/static cases, and four configured direct-file cases,
+  covering both imagery modes. The maintained suite passed 116 tests,
+  including the existing `python -S` deployment tests; Ruff formatting and
+  `git diff --check` passed. For the unconfigured fixture, 1993 map values
+  were 14 and 24 acres and percentages were 140% and 120% against known
+  10- and 20-acre elements; 1990 values were 11 and 21 acres and 110% and
+  105%. The map query selected the interval ending 1993-10-01 for the July 1,
+  1993 display; the corresponding chart/CSV interval remains
+  1992-10-01 through 1993-10-01. Map pointer-handler checks are not complete
+  OS-driven gestures. Geographic modes are exercised, but the interface has
+  no separate geographic filter control. Hosted CI and conditional
+  independent acceptance remain pending.
 - **Preliminary acceptance:** Record baseline interactions, then exercise
   selection, charts, exports, and imagery controls in both imagery modes
   with updated code. Maintain appropriate JavaScript and browser checks,
-  synthetic-only fixtures, and clear reporting of browser availability or
-  skipped tests. Do not impose diversion's 160-test count as a target. Keep
+  synthetic-only fixtures, and explicit browser availability; required
+  browser checks must fail rather than be silently skipped. Do not impose
+  diversion's 160-test count as a target. Keep
   standalone HTML and preserve its technical results; do not introduce a
   frontend toolchain merely to reformat source. Include focused failure
   injection for authorized output-publication changes: input/configuration/

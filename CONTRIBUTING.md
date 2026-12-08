@@ -154,6 +154,12 @@ model deck or comparison reports. Real decks and external tile loading are
 separate checks; report the inputs, settings, coverage, precision differences,
 and what was not verified.
 
+The headless browser regressions use Python's standard library and require an
+installed Chrome or Edge browser. The tests discover installed browsers and
+fail clearly if none is available; they do not silently skip browser checks.
+Set `$env:IWFM_LAND_USE_BROWSER` to a browser executable path to select one
+browser explicitly.
+
 `requirements.txt` lists direct runtime dependencies; `constraints.txt` pins
 the tested runtime dependency closure. `requirements-dev.txt` contains Ruff
 only. `requirements-adapter.txt` remains a compatibility wrapper for existing
@@ -188,20 +194,30 @@ replace the constraints with a freeze from a mixed environment.
 and CPython 3.13.13, the only environment verified for the adapter
 dependencies. It installs binary distributions from the approved requirement
 files and constraints, reports Python, platform, pip, package, and Ruff
-versions, checks exact dependency pins and `pip check`, then checks formatting
-and runs the automated test suite. GitHub Actions are pinned to full commit
-SHAs, checkout credentials are disabled, and workflow permissions are limited
-to repository contents read access.
+versions, checks exact dependency pins and `pip check`, then checks formatting,
+requires installed Chromium-based Microsoft Edge, and runs the automated test
+suite with Edge selected for browser verification. GitHub Actions are pinned
+to full commit SHAs, checkout credentials are disabled, and workflow
+permissions are limited to repository contents read access.
 
 The local commands above cover the same installation, environment checks,
 format check, and tests. The maintained Python tests use small synthetic
 fixtures only; they must not access operational model inputs, frozen reference
 databases, local archives, or generated C2VSimFG viewers. CI does not build
 viewers, run operational regression builds, or claim scientific correctness.
-It does not run JavaScript or browser tests: those are deferred to LU-11, when
-maintained tests exist. When browser-based tests are introduced, report
-browser availability and skipped tests explicitly; do not install a browser
-testing framework solely for CI.
+The browser regressions cover local serving, standalone HTML, and static export
+in both imagery modes using synthetic data, plus a representative standalone
+HTML copy opened with a `file://` URL. The suite covers configured snapshots and
+an unconfigured, multi-year snapshot derived from the existing deployment
+fixture. That browser-only copy adds synthetic rice values for the viewer's
+built-in default map group; shared deployment fixtures are unchanged. Expected
+map percentages use the fixture's known 10- and 20-acre element areas.
+
+The selection tests exercise subregion and subbasin map modes, but the current
+interface has no separate geographic filter control. Some canvas interactions
+invoke the registered pointer handlers directly; they are not full end-to-end
+mouse gestures. The tests invoke headless Chromium directly and add no browser
+automation framework or JavaScript dependency.
 
 ## Review A Change
 

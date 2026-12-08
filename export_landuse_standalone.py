@@ -162,6 +162,37 @@ def embedded_snapshot_blocks(connection: sqlite3.Connection, manifest: dict) -> 
     return blocks
 
 
+def _replace_template_marker(template: str, marker: str, replacement: str, name: str) -> str:
+    count = template.count(marker)
+    if count != 1:
+        raise ValueError(
+            f"Unsupported viewer template {name} marker: expected exactly one, found {count}"
+        )
+    return template.replace(marker, replacement, 1)
+
+
+def _prepare_standalone_html(template: str, blocks: list[str]) -> str:
+    api_marker = (
+        "async function api(path){let r=await fetch(path);"
+        "if(!r.ok)throw Error(await r.text());return r.json()}"
+    )
+    startup_marker = (
+        "init().catch(e=>{$('status').textContent='Error: '+e.message;console.error(e)});"
+    )
+    html = _replace_template_marker(template, api_marker, API, "API")
+    if html.count(startup_marker) != 1:
+        raise ValueError(
+            "Unsupported viewer template startup marker: expected exactly one, "
+            f"found {html.count(startup_marker)}"
+        )
+    return _replace_template_marker(
+        html,
+        "<script>",
+        "\n".join(blocks) + "\n<script>",
+        "embedded-data insertion",
+    )
+
+
 def export(data: Path, viewer: Path, html: Path) -> None:
     """Write one self-contained HTML viewer from an existing snapshot.
 
@@ -185,19 +216,7 @@ def export(data: Path, viewer: Path, html: Path) -> None:
         sqlite3.connect(f"file:{(data / 'landuse.sqlite').resolve()}?mode=ro", uri=True)
     ) as connection:
         blocks = embedded_snapshot_blocks(connection, manifest)
-    old = "async function api(path){let r=await fetch(path);if(!r.ok)throw Error(await r.text());return r.json()}"
-    if module.HTML.count(old) != 1:
-        raise ValueError("Unsupported viewer template")
-    output = module.HTML.replace(old, API).replace("<script>", "\n".join(blocks) + "\n<script>", 1)
-    output = output.replace(
-        "${manifest.count.toLocaleString()} elements · input snapshot ·",
-        "Land use input data ·",
-    )
-    # Catch startup problems and explain them in the existing status line.
-    output = output.replace(
-        "init();",
-        "init().catch(error=>{$('status').textContent='Unable to load viewer: '+error.message;console.error(error)});",
-    )
+    output = _prepare_standalone_html(module.HTML, blocks)
     html.write_text(output, encoding="utf-8")
     print(f"Wrote {html}: {html.stat().st_size / 1048576:.2f} MiB", flush=True)
 
