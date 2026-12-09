@@ -55,6 +55,15 @@ common mapping library, or introduce a common application framework.
   presentation requirements later using reviewed examples and an integrated
   interface assessment; this coordination does not establish current
   land-use conformance or authorize edits to the shared standard.
+- **Diversion Stage 5E coordination (owner-provided):** The project owner
+  reports completed Stage 5E technical acceptance, correction closeout, and
+  successful hosted CI at
+  [`1201f24`](https://github.com/craig-DWR/iwfm-diversion-viewer/commit/1201f245f976e36a0903c93cc7813100dda07a68),
+  with `CROSS-VIEWER-CHART-EXPORT-HANDOFF.md` as a separately supplied
+  reference. The owner approves the general direction of its chart-export
+  conventions for the broader IWFM viewer ecosystem. The diversion checkout
+  and handoff contents were not independently inspected for this record.
+  Resulting land-use requirements are recorded under LU-12 and LU-13.
 
 The project owner reports that diversion Stage 4E.2b.2 completed with its
 first GitHub-hosted CI run passing 160 tests, including seven JavaScript
@@ -76,7 +85,7 @@ adopting any of these conventions.
 |---|---|---|---|---|
 | LU-01 | Controlled historical regression reference | High | L2 | Closed, December 6, 2026 |
 | LU-02 | Dependency reproducibility, Ruff, and CI alignment | Medium–High | L3 / diversion Stage 4E | Closed, December 6, 2026 |
-| LU-03 | Shared presentation settings and design tokens | Medium–High | L4 / diversion Stage 5 | Open |
+| LU-03 | Shared presentation settings and design tokens | Medium–High | L4 / diversion Stage 5 | Closed, December 8, 2026 |
 | LU-04 | Repository and generated-artifact safeguards | High | L2 | Closed, December 6, 2026 |
 | LU-05 | IWFM package compatibility, public readers, and private API dependency review | High | L3 | Closed, December 7, 2026 |
 | LU-06 | Clean-environment and external-user acceptance | High before release | L5 | Open |
@@ -88,7 +97,7 @@ adopting any of these conventions.
 | LU-12 | Interface, version metadata, charts, accessibility, and export alignment | Medium–High | L4 / diversion Stage 5 | Open |
 | LU-13 | Release, licensing, technical documentation, and maintenance practices | High before release | L5 | Open |
 
-**Status count:** 8 closed, 5 open.
+**Status count:** 9 closed, 4 open.
 
 ### LU-01 — Controlled historical regression reference
 
@@ -168,6 +177,14 @@ adopting any of these conventions.
 
 ### LU-03 — Shared presentation settings and design tokens
 
+- **Resolution (Closed, December 8, 2026):** L4.2 and L4.2a established
+  versioned viewer configuration, distinct dataset declarations, and a
+  complete, validated semantic design-token asset with an optional complete
+  local replacement, as approved by the owner in D04 and D05. Both packages
+  were independently accepted, and the owner accepted the revised
+  operational viewer's header after visual review. Implementation commit
+  `7b8d1702dba4bb1385bfeb8deacd2e0befe346d5` passed hosted CI. Details and
+  continuing requirements follow.
 - **Objective and evidence:** Centralize common visual settings while keeping
   model-specific category colors and labels separate. The
   [presentation configuration](../model_configuration.py) already handles the
@@ -218,7 +235,7 @@ adopting any of these conventions.
   `afff2cbf`, Stage 5B `15097d3bcc90dcd17e4f1fe6b5c877f4ad5ddfc9`, and Stage
   5C `3ff5d20302a21974120bf424500dd96d99d16614` (chart presentation, tooltip,
   and dynamic legend conventions, for L4.3 alignment).
-- **L4.2 implementation (pending independent review):** Project format 2
+- **L4.2 implementation (independently accepted):** Project format 2
   (`"version": 2`, recorded in the manifest as `project_schema_version`) adds
   a required `dataset_config`, an optional complete `design_tokens` file, and
   an optional `inputs.model_directory`; model input paths resolve from that
@@ -263,8 +280,9 @@ adopting any of these conventions.
   `colors.map_boundary`; the SQLite snapshots were byte-identical, the
   manifest recorded the token source, and screenshots showed the override
   color only in the override builds.
-- **L4.2a owner visual-review corrections (pending final visual
-  acceptance):** After comparing the representative operational viewer with
+- **L4.2a owner visual-review corrections (independently accepted; owner
+  visual acceptance December 8, 2026):** After comparing the representative
+  operational viewer with
   the diversion viewer, the header follows the accepted diversion Stage
   5A/5C convention: an 18 px bold title; dataset information immediately
   after the title (declared `version_label`, then `Display years
@@ -284,13 +302,48 @@ adopting any of these conventions.
   placement after the title, the outlined status, and narrow wrapping. The
   revised operational standalone viewer was exported from the unchanged
   accepted snapshot.
-- **Proposed disposition and remaining work:** The LU-03 acceptance
-  requirements above are implemented and verified, including the
-  configuration-only boundary color change. Propose closing LU-03 after
-  independent technical review, owner visual acceptance, and hosted CI.
-  Final cross-viewer boundary styling alignment (L4.3) and software
-  version/build-revision recording remain with LU-12 and LU-13. LU-11 and
-  LU-12 remain open. The formal status remains eight closed and five open.
+- **Acceptance (December 8, 2026):** Independent technical review accepted
+  L4.2 (review package SHA-256 `0f33b9c2…7e126e`, complete patch
+  `7ec538fe…a27a32`) and L4.2a (targeted diff `a6c685ec…bb7023`), including
+  patch application, matching Git content identities for the resulting
+  files, reverse applicability, Python syntax, 15 metadata, renderer, and
+  presentation tests, and four standard-library-only deployment tests. The
+  project owner opened the revised operational viewer and accepted the
+  header. Before committing, the accepted source was reconstructed from the
+  L4.2 package and L4.2a diff; all 25 changed files had Git blob identities
+  identical to the working tree.
+- **Accepted results:** Format-1 project files build unchanged, and format-2
+  files add the versioned dataset declaration, optional model directory, and
+  optional complete token file described above. Dataset declarations are
+  displayed as owner declarations, not verified facts; status is not
+  inferred. Token files are validated completely, and partial overrides are
+  rejected. The configuration-only boundary demonstration changed the map
+  boundary color in both imagery modes with byte-identical SQLite snapshots.
+  The 12-build synthetic comparison preserved SQLite bytes, technical
+  manifest content, standalone geometry and value blocks, and static-export
+  data. The accepted operational snapshot was used read-only and remained
+  unchanged.
+- **Hosted implementation CI:** GitHub Actions
+  [run #10](https://github.com/craig-DWR/iwfm-land-use-viewer/actions/runs/48229957506)
+  succeeded on `main` at `7b8d1702dba4bb1385bfeb8deacd2e0befe346d5` (parent
+  `08b356ef7fea37dea64b0a1a629d8bd0e4e8819d`; job
+  [`148051001034`](https://github.com/craig-DWR/iwfm-land-use-viewer/actions/runs/48229957506/job/148051001034)).
+  Windows 2025 / CPython 3.13.13 x64, pinned dependency installation and
+  verification, dependency integrity (`pip check`), and Ruff 0.14.3
+  formatting (25 files already formatted) passed. Headless Microsoft Edge
+  158.0.4370.45 was required and found. The maintained suite ran 131 tests
+  and reported `OK`, with no failures, errors, or skips; all nine browser
+  verification module tests passed, and all 21 Edge page reports (427
+  assertions, both imagery modes, all deployment modes, and the four
+  representative viewports) passed. Hosted CI runs Edge only; Chrome
+  results are from local verification.
+- **Continuing requirements:** Closing LU-03 does not close map and chart
+  presentation, cross-viewer boundary alignment, export, or accessibility
+  work (LU-11 and LU-12), generic-model external-user acceptance (LU-06),
+  portable provenance and independent export periods (LU-12), output
+  protection (LU-04 and LU-09 records), or release preparation (LU-13).
+  Software version and build-revision recording remain with LU-13 and the
+  applicable LU-12 provenance work.
 
 ### LU-04 — Repository and generated-artifact safeguards
 
@@ -952,6 +1005,41 @@ adopting any of these conventions.
     representative laptop viewport sizes.
 
   These were not implemented in L4.2 or L4.2a.
+- **Cross-viewer chart-export conventions (diversion Stage 5E, owner
+  direction December 8, 2026):** Adapt these conventions for land use:
+  - Standalone technical-figure PNG exports with concise titles, dataset and
+    period context, readable axes, explicit units, legends, and interpretive
+    footers.
+  - Default 1440 × 1000 figure dimensions as an initial shared candidate,
+    with additional height where land-use category legends require it.
+  - Consistent interactive and exported chart painting; exported figures
+    exclude transient tooltip and cursor state.
+  - Analytical-first rectangular CSVs, with technical selection information
+    and provenance columns afterward.
+  - Numerical serialization that preserves the precision actually
+    available.
+  - Detection of spreadsheet formula risk, with a warning and explicit
+    confirmation, without silently changing original source text.
+  - Portable dataset-aware filenames with a short viewer token and the
+    applicable selected period.
+  - Preservation of land-use category colors, geographic identities,
+    inclusive-start/exclusive-end intervals, stepped values, and the
+    distinction between zero and unavailable values.
+
+  L4.3 prepares for consistent interactive and export chart painting and
+  makes download controls readily accessible; substantive export changes
+  are reserved for L4.4. The Stage 5B and 5C handoff requirements and the
+  ten L4.3 side-panel requirements above remain in force. None of these
+  conventions are implemented yet.
+- **Proposed shared-standard reconciliation topics:** Header and About
+  presentation; compact responsive panels; navigation, basemap, and
+  boundary conventions; floating chart tooltips and dynamic legends;
+  density-adaptive comparison styles where genuine comparison roles exist;
+  tooltip contrast; technical-figure hierarchy and export typography; CSV
+  organization and numerical precision; spreadsheet formula-risk handling;
+  and portable filenames. Viewer Interface Standard v1.0 remains unchanged.
+  A coordinated candidate v1.1 may be prepared during integrated acceptance,
+  subject to review and approval.
 
 ### LU-13 — Release, licensing, technical documentation, and maintenance practices
 
@@ -983,6 +1071,12 @@ adopting any of these conventions.
   verification. Address accessibility, licensing, external-modeler
   documentation, distribution review, and maintenance responsibilities
   before release.
+- **Export documentation (diversion Stage 5E coordination):** When the LU-12
+  export conventions are implemented, document for users the figure
+  contents and dimensions, CSV column organization and numerical precision,
+  the spreadsheet formula-risk warning and confirmation, and the portable
+  filename convention, including the meaning of intervals and of zero
+  versus unavailable values in exported data.
 
 ## L4 planning recommendation (not implementation authorization)
 
