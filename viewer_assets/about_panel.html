@@ -1,0 +1,42 @@
+<span id="dataset-line" aria-live="polite">
+  <span id="dataset-summary"></span><span id="status"></span>
+  <span id="dataset-status" class="dataset-status"></span>
+</span>
+<button id="about-toggle" type="button" aria-expanded="false" aria-controls="about-panel">
+  About this viewer and dataset
+</button>
+<section id="about-panel" hidden aria-labelledby="about-title">
+  <h2 id="about-title">About this viewer and dataset</h2>
+  <h3>Declared by the dataset owner</h3>
+  <p class="about-note">
+    Dataset identity and status are owner declarations; the viewer does not verify them.
+  </p>
+  <dl>
+    <dt>Model</dt><dd id="about-model">Not recorded</dd>
+    <dt>Dataset ID</dt><dd id="about-dataset-id">Not recorded</dd>
+    <dt>Declared dataset version</dt><dd id="about-version-label">Not recorded</dd>
+    <dt>Declared status</dt><dd id="about-status">Not recorded</dd>
+    <dt>Status note</dt><dd id="about-status-note">Not recorded</dd>
+    <dt>Dataset declaration schema</dt><dd id="about-dataset-schema">Not recorded</dd>
+  </dl>
+  <h3>Recorded by the snapshot and viewer</h3>
+  <dl>
+    <dt>Common map display years</dt><dd id="about-map-coverage">Not recorded</dd>
+    <dt>Input reader</dt><dd id="about-reader">Not recorded</dd>
+    <dt>Project configuration schema</dt><dd id="about-project-schema">Not recorded</dd>
+    <dt>Viewer software version</dt><dd id="about-software">Not defined</dd>
+    <dt>Build revision</dt><dd id="about-revision">Not recorded</dd>
+    <dt>Interface standard</dt><dd id="about-interface">Not recorded</dd>
+    <dt>Design-token schema</dt><dd id="about-token-schema">Not recorded</dd>
+    <dt>Design-token asset</dt><dd id="about-token-asset">Not recorded</dd>
+  </dl>
+  <p class="about-note">
+    IWFM interval-ending timestamps are normalized to midnight endpoints in the snapshot.
+    Each source retains independent coverage. For display year Y, July 1 is the map query
+    date; it does not determine the year assigned to an input endpoint. Map display coverage
+    is the common period available across sources.
+  </p>
+  <p class="about-note">Normalized snapshot endpoints by source:</p>
+  <ul id="about-source-coverage"></ul>
+  <p id="about-error" role="alert" hidden></p>
+</section>

@@ -190,6 +190,17 @@ The output is `output/svsim-v1.0-land-use.html` under your project folder.
 Use a new output name if it already exists, then
 [decide whether to add zones](#decide-whether-to-add-zones).
 
+For versioned dataset metadata and one shared model-input base directory, use
+[the format-2 project example](examples/svsim-project-v2.json) with
+[its separate dataset declaration](examples/svsim-dataset.json). Copy both
+files and the presentation file into the external viewer-settings folder.
+Replace `PATH_TO_SVSIM_MODEL` in `inputs.model_directory`, verify all
+owner-declared dataset fields, and choose an output path. Format 1 remains
+supported; format 2 does not certify model compatibility or dataset status.
+The viewer header shows the declared `version_label`, the map display years,
+and the declared `status`; **About this viewer and dataset** also lists
+`model`, `dataset_id`, and `status_note`.
+
 #### Adapt An Example To An Updated Model Version
 
 An example built for one model release is a starting point for a later

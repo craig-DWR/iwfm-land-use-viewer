@@ -29,7 +29,8 @@ from landuse_viewer_backend import (
 )
 from viewer_renderer import render_viewer
 
-HTML = render_viewer(imagery="current")
+IMAGERY_MODE = "current"
+HTML = render_viewer(imagery=IMAGERY_MODE)
 
 
 def build(args):

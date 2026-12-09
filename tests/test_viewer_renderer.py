@@ -31,7 +31,7 @@ class ViewerRendererTests(unittest.TestCase):
         for imagery in ["current", "historical-naip"]:
             html = render_viewer(imagery=imagery)
             self.assertEqual(html.count(marker), 1)
-            self.assertEqual(html.count("<script>"), 1)
+            self.assertEqual(html.count("<script>"), 2)
             self.assertNotIn("@@IMAGERY_", html)
             self.assertIn("function chartRows(", html)
             self.assertIn("function exportFilename(", html)

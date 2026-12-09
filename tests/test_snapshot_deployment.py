@@ -81,7 +81,7 @@ def unpack_json_gzip(path):
 
 
 @contextmanager
-def running_viewer(script, snapshot):
+def running_viewer(script, snapshot, extra_args=()):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -96,6 +96,7 @@ def running_viewer(script, snapshot):
             str(snapshot),
             "--port",
             str(port),
+            *map(str, extra_args),
         ],
         cwd=ROOT,
         stdout=subprocess.DEVNULL,
@@ -157,6 +158,7 @@ class SnapshotDeploymentTests(unittest.TestCase):
             with self.subTest(imagery=imagery), running_viewer(script, self.snapshot) as base:
                 with urlopen(base + "/", timeout=2) as response:
                     html = response.read().decode("utf-8")
+                self.assertIn('id="about-panel"', html)
                 if imagery == "current":
                     self.assertNotIn('id="imageryyear"', html)
                 else:
@@ -164,6 +166,7 @@ class SnapshotDeploymentTests(unittest.TestCase):
                 with urlopen(base + "/api/manifest", timeout=2) as response:
                     manifest = json.load(response)
                 self.assertEqual(manifest["start_year"], 1990)
+                self.assertEqual(manifest["viewer_presentation"]["design_token_schema_version"], 1)
                 self.assertNotIn("model_configuration", manifest)
                 self.assertEqual(
                     manifest["zone_display"]["names"]["37"], "North American (5-021.64)"
@@ -212,6 +215,10 @@ class SnapshotDeploymentTests(unittest.TestCase):
                     ).group(1)
                 )
                 self.assertEqual(embedded_manifest["start_year"], 1990)
+                self.assertEqual(
+                    embedded_manifest["viewer_presentation"]["design_token_schema_version"],
+                    1,
+                )
                 self.assertNotIn("model_configuration", embedded_manifest)
                 self.assertEqual(
                     embedded_manifest["zone_display"]["names"]["37"],
@@ -261,6 +268,9 @@ class SnapshotDeploymentTests(unittest.TestCase):
                 self.assertTrue((static / "history" / "subbasin.json.gz").is_file())
                 static_manifest = json.loads((static / "manifest.json").read_text(encoding="utf-8"))
                 self.assertEqual(static_manifest["start_year"], 1990)
+                self.assertEqual(
+                    static_manifest["viewer_presentation"]["design_token_schema_version"], 1
+                )
                 self.assertNotIn("model_configuration", static_manifest)
                 self.assertEqual(
                     struct.unpack(
@@ -273,6 +283,88 @@ class SnapshotDeploymentTests(unittest.TestCase):
                     [record[0] for record in element_history["1"]["urban"]],
                     self.manifest["dates"]["urban"],
                 )
+
+    def test_metadata_and_token_overrides_reach_each_deployment_without_snapshot_changes(self):
+        dataset = {
+            "version": 1,
+            "model": "Synthetic IWFM <img src=x onerror=alert(1)>",
+            "dataset_id": "fixture",
+            "version_label": "test",
+            "status": "development",
+            "status_note": "Owner-declared & not independently verified.",
+        }
+        dataset_path = self.directory / "dataset.json"
+        dataset_path.write_text(json.dumps(dataset), encoding="utf-8")
+        tokens = json.loads(
+            (ROOT / "viewer_assets" / "design_tokens.json").read_text(encoding="utf-8")
+        )
+        tokens["colors"]["header_background"] = "#102030"
+        token_path = self.directory / "design-tokens.json"
+        token_path.write_text(json.dumps(tokens), encoding="utf-8")
+        extra_args = ("--dataset-config", dataset_path, "--design-tokens", token_path)
+        original_database = (self.snapshot / "landuse.sqlite").read_bytes()
+        original_manifest = (self.snapshot / "manifest.json").read_bytes()
+
+        for script, imagery in (
+            (ENTRY_POINTS[0], "current"),
+            (ENTRY_POINTS[1], "historical-naip"),
+        ):
+            with self.subTest(imagery=imagery):
+                with running_viewer(script, self.snapshot, extra_args) as base:
+                    with urlopen(base + "/api/manifest", timeout=2) as response:
+                        local_manifest = json.load(response)
+                    with urlopen(base + "/", timeout=2) as response:
+                        local_html = response.read().decode("utf-8")
+                self.assertEqual(local_manifest["dataset"], dataset)
+                self.assertEqual(
+                    local_manifest["viewer_presentation"]["source"], "explicit override"
+                )
+                self.assertIn("--colors-header-background:#102030", local_html)
+
+                static = self.directory / f"static-override-{imagery}"
+                result = self.run_standard_library(
+                    ROOT / script,
+                    "export-web",
+                    "--output",
+                    self.snapshot,
+                    "--web-output",
+                    static,
+                    *extra_args,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                static_manifest = json.loads((static / "manifest.json").read_text(encoding="utf-8"))
+                self.assertEqual(static_manifest["dataset"], dataset)
+                self.assertEqual(
+                    static_manifest["viewer_presentation"]["design_tokens"]["colors"][
+                        "header_background"
+                    ],
+                    "#102030",
+                )
+
+                standalone = self.directory / f"standalone-override-{imagery}.html"
+                result = self.run_standard_library(
+                    ROOT / "export_landuse_standalone.py",
+                    "--data",
+                    self.snapshot,
+                    "--viewer",
+                    ROOT / script,
+                    "--html",
+                    standalone,
+                    *extra_args,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                standalone_html = standalone.read_text(encoding="utf-8")
+                match = re.search(
+                    r'<script id="data-manifest" type="application/json">(.*?)</script>',
+                    standalone_html,
+                    re.S,
+                )
+                self.assertIsNotNone(match)
+                standalone_manifest = json.loads(match.group(1))
+                self.assertEqual(standalone_manifest["dataset"], dataset)
+                self.assertIn("--colors-header-background:#102030", standalone_html)
+                self.assertEqual((self.snapshot / "landuse.sqlite").read_bytes(), original_database)
+                self.assertEqual((self.snapshot / "manifest.json").read_bytes(), original_manifest)
 
     def test_static_export_readme_uses_portable_server_instructions(self):
         for script, imagery in (

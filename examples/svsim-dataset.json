@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "model": "SVSim",
+  "dataset_id": "SVSim-example",
+  "version_label": "Example",
+  "status": "unspecified",
+  "status_note": "Replace illustrative values with owner-confirmed dataset metadata."
+}

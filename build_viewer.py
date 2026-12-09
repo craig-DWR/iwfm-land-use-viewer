@@ -14,6 +14,9 @@ from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
+from viewer_metadata import load_dataset_configuration
+from viewer_presentation import DEFAULT_DESIGN_TOKENS_PATH, load_design_tokens
+
 
 class ProjectError(ValueError):
     pass
@@ -21,11 +24,17 @@ class ProjectError(ValueError):
 
 @dataclass(frozen=True)
 class Project:
+    schema_version: int
     config_path: Path
+    model_directory: Path | None
     rootzone_main: Path
     preprocessor_main: Path
     simulation_main: Path | None
     presentation_config: Path
+    dataset_config: Path | None
+    dataset: dict[str, str] | None
+    design_tokens: Path
+    design_tokens_custom: bool
     zone_definition: Path | None
     coverage_start: str | None
     start_year: int
@@ -58,64 +67,100 @@ def fields(value, required, optional, setting):
 
 
 def resolve_path(base, value, setting, *, kind=None):
-    """Interpret project paths beside the JSON, not beside the Python script."""
+    """Resolve a project path against its declared base directory."""
     if not isinstance(value, str) or not value.strip():
-        raise ProjectError(
-            f"{setting}: supply a nonempty path relative to the project JSON or an absolute path"
-        )
+        raise ProjectError(f"{setting}: supply a nonempty relative path or an absolute path")
     path = Path(value.replace("\\", "/"))
     path = (base / path).resolve() if not path.is_absolute() else path.resolve()
     if kind == "file" and not path.is_file():
         raise ProjectError(f"{setting}: input file does not exist: {path}")
+    if kind == "directory" and not path.is_dir():
+        raise ProjectError(f"{setting}: directory does not exist: {path}")
     return path
 
 
 def load_project(config_path):
     path = Path(config_path).resolve()
     config = read_json(path)
+    schema_version = config.get("version")
+    if type(schema_version) is not int or schema_version not in (1, 2):
+        raise ProjectError("version: supported project formats are 1 and 2")
+    required = [
+        "version",
+        "reader",
+        "inputs",
+        "presentation_config",
+        "map",
+        "coordinates",
+        "units",
+        "imagery",
+        "output_html",
+    ]
+    optional = ["coverage_start", "snapshot_directory", "overwrite"]
+    if schema_version == 2:
+        required.append("dataset_config")
+        optional.extend(["design_tokens"])
     fields(
         config,
-        [
-            "version",
-            "reader",
-            "inputs",
-            "presentation_config",
-            "map",
-            "coordinates",
-            "units",
-            "imagery",
-            "output_html",
-        ],
-        ["coverage_start", "snapshot_directory", "overwrite"],
+        required,
+        optional,
         "project",
     )
-    if type(config["version"]) is not int or config["version"] != 1:
-        raise ProjectError("version: only project format 1 is supported")
     if config["reader"] != "iwfm-io":
         raise ProjectError("reader: the only supported value is iwfm-io (exactly 2.18.0)")
     inputs = config["inputs"]
+    input_optional = ["simulation_main", "zone_definition"]
+    if schema_version == 2:
+        input_optional.append("model_directory")
     fields(
         inputs,
         ["rootzone_main", "preprocessor_main"],
-        ["simulation_main", "zone_definition"],
+        input_optional,
         "inputs",
     )
     base = path.parent
-    root = resolve_path(base, inputs["rootzone_main"], "inputs.rootzone_main", kind="file")
-    pp = resolve_path(base, inputs["preprocessor_main"], "inputs.preprocessor_main", kind="file")
+    model_directory = (
+        resolve_path(base, inputs["model_directory"], "inputs.model_directory", kind="directory")
+        if "model_directory" in inputs
+        else None
+    )
+    input_base = model_directory or base
+    root = resolve_path(input_base, inputs["rootzone_main"], "inputs.rootzone_main", kind="file")
+    pp = resolve_path(
+        input_base, inputs["preprocessor_main"], "inputs.preprocessor_main", kind="file"
+    )
     simulation = (
-        resolve_path(base, inputs["simulation_main"], "inputs.simulation_main", kind="file")
+        resolve_path(input_base, inputs["simulation_main"], "inputs.simulation_main", kind="file")
         if inputs.get("simulation_main")
         else None
     )
     zone = (
-        resolve_path(base, inputs["zone_definition"], "inputs.zone_definition", kind="file")
+        resolve_path(input_base, inputs["zone_definition"], "inputs.zone_definition", kind="file")
         if inputs.get("zone_definition")
         else None
     )
     presentation = resolve_path(
         base, config["presentation_config"], "presentation_config", kind="file"
     )
+    dataset_config = (
+        resolve_path(base, config["dataset_config"], "dataset_config", kind="file")
+        if schema_version == 2
+        else None
+    )
+    try:
+        dataset = load_dataset_configuration(dataset_config) if dataset_config is not None else None
+    except ValueError as error:
+        raise ProjectError(f"dataset_config: {error}") from error
+    design_tokens_custom = schema_version == 2 and "design_tokens" in config
+    design_tokens = (
+        resolve_path(base, config["design_tokens"], "design_tokens", kind="file")
+        if design_tokens_custom
+        else DEFAULT_DESIGN_TOKENS_PATH.resolve()
+    )
+    try:
+        load_design_tokens(design_tokens)
+    except ValueError as error:
+        raise ProjectError(f"design_tokens: {error}") from error
     if not simulation and not config.get("coverage_start"):
         raise ProjectError(
             "inputs.simulation_main or coverage_start: supply an authoritative coverage beginning"
@@ -189,22 +234,37 @@ def load_project(config_path):
         for parent in snapshot.parents:
             if parent.exists() and not parent.is_dir():
                 raise ProjectError(f"snapshot_directory: parent is not a directory: {parent}")
-    if output in [path, root, pp, simulation, zone, presentation]:
-        raise ProjectError(f"output_html: conflicts with a configuration or input path: {output}")
-    return Project(
+    if output in [
         path,
         root,
         pp,
         simulation,
-        presentation,
         zone,
-        config.get("coverage_start"),
-        year,
-        utm_zone,
-        config["imagery"],
-        output,
-        snapshot,
-        overwrite,
+        presentation,
+        dataset_config,
+        design_tokens if design_tokens_custom else None,
+    ]:
+        raise ProjectError(f"output_html: conflicts with a configuration or input path: {output}")
+    return Project(
+        schema_version=schema_version,
+        config_path=path,
+        model_directory=model_directory,
+        rootzone_main=root,
+        preprocessor_main=pp,
+        simulation_main=simulation,
+        presentation_config=presentation,
+        dataset_config=dataset_config,
+        dataset=dataset,
+        design_tokens=design_tokens,
+        design_tokens_custom=design_tokens_custom,
+        zone_definition=zone,
+        coverage_start=config.get("coverage_start"),
+        start_year=year,
+        utm_zone=utm_zone,
+        imagery=config["imagery"],
+        output_html=output,
+        snapshot_directory=snapshot,
+        overwrite=overwrite,
     )
 
 
@@ -248,6 +308,8 @@ def preflight(project):
         protected = [
             project.config_path,
             project.presentation_config,
+            project.dataset_config,
+            project.design_tokens,
             project.rootzone_main,
             project.preprocessor_main,
             project.simulation_main,
@@ -406,7 +468,13 @@ def build_project(project):
             str(project.preprocessor_main),
             "--model-config",
             str(project.presentation_config),
+            "--project-schema-version",
+            str(project.schema_version),
         ]
+        if project.dataset_config:
+            command += ["--dataset-config", str(project.dataset_config)]
+        if project.design_tokens_custom:
+            command += ["--design-tokens", str(project.design_tokens)]
         if project.simulation_main:
             command += ["--simulation-main", str(project.simulation_main)]
         if project.coverage_start:

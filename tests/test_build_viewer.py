@@ -56,6 +56,40 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(project.presentation_config, self.directory / "presentation.json")
         self.assertEqual(project.output_html, self.directory / "output/viewer.html")
 
+    def test_project_format_two_resolves_model_inputs_and_dataset_declaration(self):
+        model = self.directory / "model"
+        model.mkdir()
+        for name in ("root.dat", "pp.in", "simulation.in"):
+            (model / name).write_text("{}", encoding="utf-8")
+        dataset = {
+            "version": 1,
+            "model": "Synthetic IWFM",
+            "dataset_id": "fixture",
+            "version_label": "test",
+            "status": "development",
+        }
+        (self.directory / "dataset.json").write_text(json.dumps(dataset), encoding="utf-8")
+        self.config.update(
+            {
+                "version": 2,
+                "inputs": {
+                    "model_directory": "model",
+                    "rootzone_main": "root.dat",
+                    "preprocessor_main": "pp.in",
+                    "simulation_main": "simulation.in",
+                },
+                "dataset_config": "dataset.json",
+            }
+        )
+
+        project = self.load()
+
+        self.assertEqual(project.schema_version, 2)
+        self.assertEqual(project.model_directory, model)
+        self.assertEqual(project.rootzone_main, model / "root.dat")
+        self.assertEqual(project.preprocessor_main, model / "pp.in")
+        self.assertEqual(project.dataset, dataset)
+
     def test_missing_input_identifies_setting_and_path(self):
         self.config["inputs"]["rootzone_main"] = "missing.dat"
         with self.assertRaisesRegex(ProjectError, r"inputs.rootzone_main.*missing.dat"):
@@ -259,6 +293,69 @@ class ProjectTests(unittest.TestCase):
         )
         self.assertEqual((manifest["start_year"], manifest["last_year"]), (2019, 2019))
         self.assertFalse(list(project.output_html.parent.glob(".iwfm-viewer-export-*")))
+
+    def test_version_two_project_builds_with_declared_dataset_and_token_override(self):
+        import shutil
+
+        from build_viewer import build_project
+
+        self.prepare_deck()
+        model = self.directory / "model"
+        model.mkdir()
+        for path in self.directory.iterdir():
+            if path.is_file() and path.name not in {"project.json", "presentation.json"}:
+                shutil.copy2(path, model / path.name)
+        dataset = {
+            "version": 1,
+            "model": "Synthetic IWFM",
+            "dataset_id": "fixture",
+            "version_label": "test",
+            "status": "development",
+        }
+        (self.directory / "dataset.json").write_text(json.dumps(dataset), encoding="utf-8")
+        tokens = json.loads(
+            (
+                Path(__file__).resolve().parents[1] / "viewer_assets" / "design_tokens.json"
+            ).read_text(encoding="utf-8")
+        )
+        tokens["colors"]["header_background"] = "#102030"
+        (self.directory / "tokens.json").write_text(json.dumps(tokens), encoding="utf-8")
+        self.config.update(
+            {
+                "version": 2,
+                "inputs": {
+                    "model_directory": "model",
+                    "rootzone_main": "root.dat",
+                    "preprocessor_main": "pp.in",
+                },
+                "dataset_config": "dataset.json",
+                "design_tokens": "tokens.json",
+                "snapshot_directory": "retained",
+            }
+        )
+        project = self.load()
+
+        build_project(project)
+
+        manifest = json.loads(
+            (project.snapshot_directory / "manifest.json").read_text(encoding="utf-8")
+        )
+        html = project.output_html.read_text(encoding="utf-8")
+        embedded_manifest = json.loads(
+            re.search(
+                r'<script id="data-manifest" type="application/json">(.*?)</script>',
+                html,
+                re.S,
+            ).group(1)
+        )
+        self.assertEqual(manifest["project_schema_version"], 2)
+        self.assertEqual(manifest["dataset"], dataset)
+        self.assertEqual(
+            manifest["viewer_presentation"]["design_tokens"]["colors"]["header_background"],
+            "#102030",
+        )
+        self.assertEqual(embedded_manifest["dataset"], dataset)
+        self.assertIn("--colors-header-background:#102030", html)
 
     def test_one_command_preflight_rejects_duplicate_nonponded_crop_code(self):
         self.prepare_deck()

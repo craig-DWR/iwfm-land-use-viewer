@@ -1,0 +1,577 @@
+"""Validate shared presentation tokens and render their browser styles."""
+
+import hashlib
+import json
+import math
+import re
+from pathlib import Path
+
+DEFAULT_DESIGN_TOKENS_PATH = Path(__file__).with_name("viewer_assets") / "design_tokens.json"
+DESIGN_TOKEN_SCHEMA_VERSION = 1
+VIEWER_INTERFACE_STANDARD_VERSION = "1.0"
+
+_SECTIONS = {
+    "colors": (
+        "header_background",
+        "header_title",
+        "header_secondary_text",
+        "primary_text",
+        "secondary_text",
+        "page_background",
+        "panel_background",
+        "panel_border",
+        "border_subtle",
+        "button_background",
+        "button_text",
+        "button_hover",
+        "active_control_background",
+        "keyboard_focus",
+        "map_background",
+        "map_fill_low",
+        "map_fill_high",
+        "map_zero",
+        "map_element_edge",
+        "map_selection",
+        "map_hover",
+        "map_boundary",
+        "map_subbasin",
+        "map_subbasin_halo",
+        "map_overlay_background",
+        "chart_background",
+        "chart_grid",
+        "chart_baseline",
+        "chart_labels",
+        "chart_cursor",
+        "chart_marker_outline",
+        "chart_tooltip_background",
+        "status_text",
+        "status_error",
+    ),
+    "typography": (
+        "font_family",
+        "base_font_px",
+        "base_line_height",
+        "header_title_px",
+        "section_heading_px",
+        "secondary_text_px",
+        "small_text_px",
+        "chart_tick_px",
+        "export_title_px",
+        "export_meta_px",
+        "export_note_px",
+    ),
+    "spacing": (
+        "panel_padding_px",
+        "control_radius_px",
+        "input_padding_px",
+        "button_padding_y_px",
+        "button_padding_x_px",
+        "panel_gap_px",
+        "header_padding_x_px",
+        "header_padding_y_px",
+    ),
+    "layout": (
+        "explore_min_width_px",
+        "explore_width_px",
+        "compact_explore_width_px",
+        "map_min_width_px",
+        "details_min_width_px",
+        "details_width_px",
+        "wide_breakpoint_px",
+        "narrow_breakpoint_px",
+        "header_height_px",
+        "map_height_vh",
+        "map_min_height_px",
+    ),
+    "map": (
+        "element_edge_width_px",
+        "selection_width_px",
+        "hover_width_px",
+        "selection_halo_width_px",
+        "boundary_width_px",
+        "boundary_halo_width_px",
+        "subregion_boundary_dash_px",
+        "subbasin_boundary_width_px",
+        "subbasin_boundary_halo_width_px",
+        "legend_width_px",
+    ),
+    "chart": (
+        "series_width_px",
+        "cursor_width_px",
+        "marker_radius_px",
+        "grid_width_px",
+    ),
+}
+_HEX_COLOR = re.compile(r"#[0-9A-Fa-f]{6}")
+_FONT_FAMILY = re.compile(r"[A-Za-z0-9 ,\"'-]+")
+_SHA256 = re.compile(r"[0-9a-f]{64}")
+
+
+def load_design_tokens(path: Path = DEFAULT_DESIGN_TOKENS_PATH) -> dict:
+    """Read a complete versioned token file and reject unsafe CSS values."""
+    try:
+        settings = json.loads(
+            path.read_text(encoding="utf-8-sig"), object_pairs_hook=_unique_json_object
+        )
+    except UnicodeDecodeError as error:
+        raise ValueError(f"{path.name}: design tokens must be UTF-8 text: {error}") from None
+    except json.JSONDecodeError as error:
+        raise ValueError(
+            f"{path.name}: invalid JSON at line {error.lineno}, column {error.colno}: {error.msg}"
+        ) from None
+    except ValueError as error:
+        raise ValueError(f"{path.name}: {error}") from None
+    except OSError as error:
+        raise ValueError(f"{path.name}: cannot read design tokens: {error}") from None
+    validate_design_tokens(settings)
+    return settings
+
+
+def validate_design_tokens(settings: object) -> None:
+    """Reject missing, unknown, unsafe, or out-of-range presentation values."""
+    if not isinstance(settings, dict):
+        raise ValueError("design tokens must be a JSON object")
+    if set(settings) != {"schema_version", *_SECTIONS}:
+        raise ValueError(
+            "design tokens require schema_version and colors, typography, "
+            "spacing, layout, map, chart"
+        )
+    schema_version = settings["schema_version"]
+    if type(schema_version) is not int or schema_version != DESIGN_TOKEN_SCHEMA_VERSION:
+        raise ValueError(f"design token schema_version must be {DESIGN_TOKEN_SCHEMA_VERSION}")
+
+    for section, keys in _SECTIONS.items():
+        values = settings[section]
+        if not isinstance(values, dict) or set(values) != set(keys):
+            raise ValueError(f"design-token section {section!r} has missing or unknown values")
+        for key, value in values.items():
+            if section == "colors":
+                valid = isinstance(value, str) and _HEX_COLOR.fullmatch(value) is not None
+            elif key == "subregion_boundary_dash_px":
+                valid = (
+                    isinstance(value, list)
+                    and len(value) == 2
+                    and all(_valid_number(item, minimum=0, maximum=100) for item in value)
+                )
+            elif key == "font_family":
+                valid = isinstance(value, str) and _FONT_FAMILY.fullmatch(value) is not None
+            elif key == "base_line_height":
+                valid = _valid_number(value, minimum=1, maximum=2)
+            elif key == "map_height_vh":
+                valid = _valid_number(value, minimum=25, maximum=90)
+            elif section == "layout" and key in (
+                "wide_breakpoint_px",
+                "narrow_breakpoint_px",
+            ):
+                valid = _valid_number(value, minimum=320, maximum=2000)
+            else:
+                valid = _valid_number(value, minimum=0, maximum=2000)
+            if not valid:
+                raise ValueError(f"design-token value {section}.{key} is invalid")
+
+    layout = settings["layout"]
+    if layout["narrow_breakpoint_px"] >= layout["wide_breakpoint_px"]:
+        raise ValueError("layout.narrow_breakpoint_px must be below wide_breakpoint_px")
+    if layout["explore_min_width_px"] > layout["explore_width_px"]:
+        raise ValueError("layout.explore_min_width_px must not exceed explore_width_px")
+    if layout["details_min_width_px"] > layout["details_width_px"]:
+        raise ValueError("layout.details_min_width_px must not exceed details_width_px")
+
+
+def _valid_number(value: object, *, minimum: float, maximum: float) -> bool:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    if isinstance(value, float) and not math.isfinite(value):
+        return False
+    return minimum < value <= maximum
+
+
+def _unique_json_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON key {key!r}")
+        result[key] = value
+    return result
+
+
+def design_tokens_sha256(path: Path) -> str:
+    """Identify the exact UTF-8 token asset used for a viewer build."""
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def css_custom_properties(settings: dict) -> str:
+    """Translate validated tokens to CSS custom properties with safe units."""
+    validate_design_tokens(settings)
+    declarations = []
+    for section, values in settings.items():
+        if section == "schema_version":
+            continue
+        prefix = "type" if section == "typography" else section
+        for key, value in values.items():
+            name = key.removesuffix("_px").removesuffix("_vh").replace("_", "-")
+            if key.endswith("_px"):
+                if isinstance(value, list):
+                    value = " ".join(f"{item:g}px" for item in value)
+                else:
+                    value = f"{value:g}px"
+            elif key.endswith("_vh"):
+                value = f"{value:g}vh"
+            elif key == "base_line_height":
+                value = f"{value:g}"
+            declarations.append(f"--{prefix}-{name}:{value}")
+    return ":root{" + ";".join(declarations) + "}"
+
+
+def viewer_styles(settings: dict) -> str:
+    """Build readable CSS overrides for shared viewer and canvas presentation."""
+    validate_design_tokens(settings)
+    layout = settings["layout"]
+    properties = css_custom_properties(settings)
+    return f"""
+{properties}
+body {{
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  margin: 0;
+  color: var(--colors-primary-text);
+  background: var(--colors-page-background);
+  font: var(--type-base-font) / var(--type-base-line-height) var(--type-font-family);
+}}
+header {{
+  flex: 0 0 auto;
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: var(--spacing-panel-gap);
+  box-sizing: border-box;
+  min-height: var(--layout-header-height);
+  padding: var(--spacing-header-padding-y) var(--spacing-header-padding-x);
+  background: var(--colors-header-background);
+  color: var(--colors-header-title);
+}}
+header h1 {{
+  margin: 0;
+  font-size: var(--type-header-title);
+  font-weight: 700;
+}}
+/* Dataset version, map display years and declared status follow the title. */
+#dataset-line {{
+  min-width: 0;
+  color: var(--colors-header-secondary-text);
+  font-size: var(--type-base-font);
+  overflow-wrap: anywhere;
+}}
+#dataset-summary:not(:empty)::after {{
+  content: " · ";
+}}
+#status {{
+  color: var(--colors-status-text);
+}}
+.dataset-status {{
+  display: inline-block;
+  margin-left: var(--spacing-panel-gap);
+  padding: 4px 8px;
+  border: 1px solid var(--colors-header-secondary-text);
+  border-radius: var(--spacing-control-radius);
+  font-size: var(--type-secondary-text);
+  line-height: normal;
+}}
+.dataset-status:empty {{
+  display: none;
+}}
+#about-toggle {{
+  flex: 0 0 auto;
+  margin: 0 0 0 auto;
+  padding: 6px 9px;
+  border-color: var(--colors-header-secondary-text);
+  background: transparent;
+  color: var(--colors-header-title);
+  font-size: var(--type-secondary-text);
+}}
+#about-toggle::before {{
+  content: "\\25B8";
+  display: inline-block;
+  width: 1em;
+}}
+#about-toggle[aria-expanded="true"]::before {{
+  content: "\\25BE";
+}}
+#about-toggle:hover {{
+  background: var(--colors-button-hover);
+}}
+#about-panel {{
+  position: absolute;
+  top: calc(100% + var(--spacing-panel-gap));
+  right: var(--spacing-header-padding-x);
+  z-index: 20;
+  box-sizing: border-box;
+  width: min(34rem, calc(100vw - 2 * var(--spacing-header-padding-x)));
+  max-height: 72vh;
+  overflow: auto;
+  padding: var(--spacing-panel-padding);
+  border: 1px solid var(--colors-panel-border);
+  border-radius: var(--spacing-control-radius);
+  background: var(--colors-panel-background);
+  color: var(--colors-primary-text);
+  box-shadow: 0 3px 14px #0003;
+}}
+#about-panel[hidden] {{
+  display: none;
+}}
+#about-panel h2 {{
+  margin: 0 0 var(--spacing-panel-gap);
+  font-size: var(--type-section-heading);
+}}
+#about-panel h3 {{
+  margin: var(--spacing-panel-padding) 0 0.25rem;
+  color: var(--colors-primary-text);
+  font-size: var(--type-base-font);
+}}
+#about-panel dl {{
+  display: grid;
+  grid-template-columns: minmax(8rem, 0.8fr) minmax(0, 1.4fr);
+  gap: 0.35rem var(--spacing-panel-gap);
+  margin: 0;
+}}
+#about-panel dt {{
+  color: var(--colors-secondary-text);
+  font-weight: 600;
+}}
+#about-panel dd {{
+  margin: 0;
+  overflow-wrap: anywhere;
+}}
+#about-panel p,
+#about-panel li {{
+  line-height: var(--type-base-line-height);
+}}
+#about-panel .about-note {{
+  color: var(--colors-secondary-text);
+  font-size: var(--type-secondary-text);
+}}
+#maplegend small {{
+  font-size: var(--type-small-text);
+}}
+#about-source-coverage {{
+  margin: var(--spacing-panel-gap) 0;
+  padding-left: 1.25rem;
+}}
+#about-error {{
+  color: var(--colors-status-error);
+}}
+main {{
+  display: grid;
+  grid-template-columns:
+    minmax(var(--layout-explore-min-width), var(--layout-explore-width))
+    minmax(var(--layout-map-min-width), 1fr)
+    minmax(var(--layout-details-min-width), var(--layout-details-width));
+  /* The workspace fills the space left by the rendered header, which may wrap. */
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto;
+}}
+aside {{
+  padding: var(--spacing-panel-padding);
+  background: var(--colors-panel-background);
+  border-color: var(--colors-panel-border);
+}}
+#detail {{
+  border-left: 1px solid var(--colors-panel-border);
+  border-right: 0;
+}}
+#mapwrap {{
+  background: var(--colors-map-background);
+}}
+label,
+select,
+input,
+button {{
+  font-family: var(--type-font-family);
+}}
+select,
+input[type="number"],
+input[type="text"],
+input[type="search"] {{
+  padding: var(--spacing-input-padding);
+  border: 1px solid var(--colors-panel-border);
+  border-radius: var(--spacing-control-radius);
+  color: var(--colors-primary-text);
+  background: var(--colors-panel-background);
+}}
+button {{
+  padding: var(--spacing-button-padding-y) var(--spacing-button-padding-x);
+  border: 1px solid var(--colors-panel-border);
+  border-radius: var(--spacing-control-radius);
+  background: var(--colors-button-background);
+  color: var(--colors-button-text);
+  cursor: pointer;
+}}
+button:hover,
+#mapcontrols button:hover {{
+  background: var(--colors-button-hover);
+}}
+#mapcontrols button[aria-pressed="true"] {{
+  background: var(--colors-active-control-background);
+}}
+button:disabled {{
+  cursor: default;
+  opacity: 0.5;
+}}
+:focus-visible {{
+  outline: 3px solid var(--colors-keyboard-focus);
+  outline-offset: 2px;
+}}
+fieldset,
+.panel-options,
+#categories details {{
+  border-color: var(--colors-border-subtle);
+  border-radius: var(--spacing-control-radius);
+}}
+#primary {{
+  border-bottom-color: var(--colors-border-subtle);
+  background: var(--colors-panel-background);
+}}
+#maplegend {{
+  width: var(--map-legend-width);
+  background: var(--colors-map-overlay-background);
+  border-color: var(--colors-panel-border);
+  color: var(--colors-primary-text);
+}}
+#maplegend .ramp {{
+  background: linear-gradient(
+    90deg,
+    var(--colors-map-fill-low),
+    var(--colors-map-fill-high)
+  );
+}}
+#tooltip,
+#charttip {{
+  background: var(--colors-chart-tooltip-background);
+  color: var(--colors-primary-text);
+  border-color: var(--colors-panel-border);
+  border-radius: var(--spacing-control-radius);
+}}
+#inputdates,
+.geography-note,
+.export-note,
+#exportstatus,
+#toolhint,
+#selectiontools,
+table {{
+  color: var(--colors-secondary-text);
+  font-size: var(--type-secondary-text);
+}}
+td,
+th {{
+  border-bottom-color: var(--colors-border-subtle);
+}}
+#mapcontrols {{
+  background: var(--colors-panel-background);
+}}
+#mapcontrols button {{
+  color: var(--colors-button-text);
+}}
+#zoomrectangle {{
+  border-color: var(--colors-map-selection);
+}}
+@media (max-width: {layout["wide_breakpoint_px"]:g}px) {{
+  body {{
+    display: block;
+    height: auto;
+  }}
+  main {{
+    grid-template-columns: minmax(0, var(--layout-compact-explore-width)) minmax(0, 1fr);
+    grid-template-rows: minmax(var(--layout-map-height), auto) auto;
+    height: auto;
+  }}
+  #detail {{
+    grid-column: 1 / 3;
+    border-top: 1px solid var(--colors-panel-border);
+    border-left: 0;
+  }}
+}}
+@media (max-width: {layout["narrow_breakpoint_px"]:g}px) {{
+  header {{
+    flex-wrap: wrap;
+  }}
+  header h1 {{
+    flex: 1 1 60%;
+  }}
+  #dataset-line {{
+    flex: 1 1 100%;
+    order: 2;
+  }}
+  #about-toggle {{
+    order: 1;
+  }}
+  #about-panel {{
+    right: var(--spacing-header-padding-x);
+    left: var(--spacing-header-padding-x);
+    width: auto;
+    max-height: 68vh;
+  }}
+  #about-panel dl {{
+    grid-template-columns: minmax(6rem, 0.7fr) minmax(0, 1.3fr);
+  }}
+  main {{
+    display: flex;
+    flex-direction: column;
+  }}
+  aside {{
+    border-right: 0;
+    border-bottom: 1px solid var(--colors-panel-border);
+  }}
+  /* Keep the map reachable; the explore panel scrolls instead of collapsing controls. */
+  aside:not(#detail) {{
+    max-height: 50vh;
+  }}
+  #mapwrap {{
+    height: var(--layout-map-height);
+    min-height: var(--layout-map-min-height);
+  }}
+}}
+"""
+
+
+def resolve_viewer_presentation(
+    manifest: dict, design_tokens_path: Path | None = None
+) -> tuple[dict, dict]:
+    """Return validated tokens and metadata, using current defaults for old snapshots."""
+    existing = manifest.get("viewer_presentation")
+    if design_tokens_path is not None:
+        tokens = load_design_tokens(design_tokens_path)
+        digest = design_tokens_sha256(design_tokens_path)
+        source = "explicit override"
+        interface_version = VIEWER_INTERFACE_STANDARD_VERSION
+    elif existing is None:
+        tokens = load_design_tokens()
+        digest = design_tokens_sha256(DEFAULT_DESIGN_TOKENS_PATH)
+        source = "default"
+        interface_version = VIEWER_INTERFACE_STANDARD_VERSION
+    else:
+        if not isinstance(existing, dict):
+            raise ValueError("manifest.viewer_presentation must be an object")
+        if existing.get("design_token_schema_version") != DESIGN_TOKEN_SCHEMA_VERSION:
+            raise ValueError("manifest has an unsupported design-token schema version")
+        tokens = existing.get("design_tokens")
+        validate_design_tokens(tokens)
+        digest = existing.get("design_tokens_sha256")
+        if not isinstance(digest, str) or not _SHA256.fullmatch(digest):
+            raise ValueError("manifest.viewer_presentation has an invalid token SHA-256")
+        source = existing.get("source", "snapshot")
+        interface_version = existing.get(
+            "interface_standard_version", VIEWER_INTERFACE_STANDARD_VERSION
+        )
+        if not isinstance(source, str) or not isinstance(interface_version, str):
+            raise ValueError("manifest.viewer_presentation metadata is invalid")
+
+    metadata = {
+        "design_token_schema_version": DESIGN_TOKEN_SCHEMA_VERSION,
+        "design_tokens_sha256": digest,
+        "design_tokens": tokens,
+        "interface_standard_version": interface_version,
+        "source": source,
+    }
+    return tokens, metadata

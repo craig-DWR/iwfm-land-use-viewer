@@ -48,7 +48,7 @@ land-use inputs when checking reader parity.
 
 | Topic | Where To Look |
 |---|---|
-| Project paths, preflight, output protection, temporary cleanup | [build_viewer.py](build_viewer.py): `load_project`, `preflight`, `build_project` |
+| Versioned project paths, preflight, output protection, temporary cleanup | [build_viewer.py](build_viewer.py): `load_project`, `preflight`, `build_project` |
 | Ordered categories, v4.11 validation, acreage conversion, missing coverage | [iwfm_input_adapter.py](iwfm_input_adapter.py): `IWFMInputAdapter`, `UnitBasis`, `LandUseSource` |
 | Adapter-to-snapshot wiring and stored precision | [iwfm_build.py](iwfm_build.py): `AdapterBuild`, `store_source` |
 | Coverage dates, July 1 selection, geometry, SQLite, ZoneBudget membership/aggregation, adapter build, HTTP, and static export | [landuse_viewer_backend.py](landuse_viewer_backend.py): `period_end_for_day`, `reconcile_dates`, `geometry`, `subbasins`, `build`, `serve`, `export_web` |
@@ -56,16 +56,19 @@ land-use inputs when checking reader parity.
 | Historical-NAIP compatibility entry point and `HTML` value | [c2vsim_landuse_explorer_naip.py](c2vsim_landuse_explorer_naip.py) |
 | Shared map/chart/selection/CSV/PNG template | [viewer_assets/base.html](viewer_assets/base.html) |
 | Current/historical imagery fragments and assembly | [viewer_assets/imagery.json](viewer_assets/imagery.json), [viewer_renderer.py](viewer_renderer.py): `render_viewer` |
+| Declared dataset identity and strict shared presentation tokens | [viewer_metadata.py](viewer_metadata.py), [viewer_presentation.py](viewer_presentation.py), [viewer_assets/design_tokens.json](viewer_assets/design_tokens.json) |
+| Dataset-aware header and responsive About panel | [viewer_assets/about_panel.html](viewer_assets/about_panel.html), [viewer_assets/about_panel.js](viewer_assets/about_panel.js), [viewer_presentation.py](viewer_presentation.py): `viewer_styles` |
 | Stable IDs, labels/groups/colors, branding, zone terminology/names, compatibility hooks | [model_configuration.py](model_configuration.py): `resolve_configuration`, `resolve_zone_configuration`, `prepare_template` |
 | Single-file HTML encoding and browser data API | [export_landuse_standalone.py](export_landuse_standalone.py): `export`, `API` |
 
 The two compatibility entry points pass their imagery choice explicitly to the
 shared backend and each expose their own `HTML` value. The standalone exporter
-loads either entry point by file path and reads that value; static export uses
-the corresponding HTML and API insertion marker. Shared-template comments and
-whitespace are copied into generated HTML. Avoid changing those strings in
-readability-only work, and check both `current` and `historical-naip` modes after
-template edits.
+loads either entry point by file path and renders its declared imagery mode
+when the shared renderer is available, retaining the `HTML` fallback for older
+entry points. Static export uses the corresponding HTML and API insertion
+marker. Shared-template comments and whitespace are copied into generated HTML.
+Avoid changing those strings in readability-only work, and check both
+`current` and `historical-naip` modes after template edits.
 
 Zone membership is read from at most one horizontal ZoneBudget definition per
 build and stays keyed by the existing `subbasin` snapshot/API identifiers.

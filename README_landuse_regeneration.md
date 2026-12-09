@@ -23,7 +23,13 @@ or an iwfm-io installation.
 - `c2vsim_landuse_explorer_expanded.py` — current-imagery compatibility script; keeps the original build, serve, and export-web commands and exposes current-mode `HTML`.
 - `c2vsim_landuse_explorer_naip.py` — historical-NAIP compatibility script; keeps the same commands and exposes historical-mode `HTML`.
 - `export_landuse_standalone.py` — compresses a built SQLite snapshot into one HTML file using either template.
-- `viewer_renderer.py`, `viewer_assets/base.html`, `viewer_assets/imagery.json`, and `model_configuration.py` — shared viewer rendering and presentation hooks required by both entry points and exporters. Keep both asset files in `viewer_assets/` beside the renderer; paths are resolved relative to the renderer, not the working directory.
+- `viewer_renderer.py`, `viewer_metadata.py`, `viewer_presentation.py`,
+  `viewer_assets/base.html`, `viewer_assets/imagery.json`,
+  `viewer_assets/design_tokens.json`, `viewer_assets/about_panel.html`,
+  `viewer_assets/about_panel.js`, `viewer_assets/canvas_theme.js`, and
+  `model_configuration.py` — shared viewer rendering and presentation hooks
+  required by both entry points and exporters. Keep these files together;
+  asset paths are resolved relative to the renderer, not the working directory.
 - `subbasin_names.json` — DWR name data used only to preserve Bulletin 118 labels when opening older snapshots without configurable zone metadata; new C2VSimFG settings carry explicit zone names.
 
 ### Build a new snapshot from IWFM inputs
@@ -76,6 +82,11 @@ python -S .\export_landuse_standalone.py --data $Snapshot --viewer .\c2vsim_land
 Exporting reads the database without modifying it. Progress messages report
 the records compressed and the final HTML size. Existing HTML outputs at
 those paths are replaced; choose new filenames to keep previous exports.
+Optional `--dataset-config` and `--design-tokens` arguments can supply a
+validated dataset declaration and a complete presentation-token asset when
+exporting an existing snapshot. The same optional overrides are available for
+`serve` and `export-web`; they affect the viewer and returned/exported
+manifest, not the snapshot database or on-disk manifest.
 
 Open either resulting HTML directly in a current Edge, Chrome, or Firefox browser. No Python server, SQLite file, or other accompanying files need to be distributed with it. The aerial imagery needs an internet connection; the land-use data and charts are embedded.
 
@@ -100,6 +111,20 @@ Supply simulation main input or an independently verified `coverage_start`.
 The coverage start must be at or before January 1 of the display year. The
 adapter retains each source's own intervals and coverage; it does not treat
 missing input as zero.
+
+Project format 1 remains supported with its existing path behavior. Format 2
+adds an optional `inputs.model_directory`; when present, model input paths are
+relative to that directory, while the model directory, dataset declaration,
+presentation configuration, optional design-token file, and output path are
+relative to the project JSON. Format 2 requires a separate versioned dataset
+declaration. The tracked
+[SVSim format-2 example](examples/svsim-project-v2.json) and
+[dataset declaration](examples/svsim-dataset.json) contain only illustrative
+metadata and placeholder input paths. Dataset identity and status are
+owner-declared, not independently verified. An optional design-token file
+must be a complete version-1 token asset; partial overrides and unknown
+settings are rejected. The default token asset is used when no override is
+specified.
 
 For a direct adapter build, use the explicit IWFM input paths and configuration
 on either compatibility entry point. Configured builds are recommended,

@@ -15,6 +15,9 @@ import sys
 from contextlib import closing
 from pathlib import Path
 
+from viewer_metadata import load_dataset_configuration, validate_dataset_configuration
+from viewer_presentation import resolve_viewer_presentation
+
 API = r"""
 const embeddedCache=new Map();let embeddedGeometry,embeddedIndex,embeddedAreas;
 async function embeddedBytes(key){
@@ -187,13 +190,20 @@ def _prepare_standalone_html(template: str, blocks: list[str]) -> str:
         )
     return _replace_template_marker(
         html,
-        "<script>",
-        "\n".join(blocks) + "\n<script>",
+        "</header>",
+        "\n".join(blocks) + "\n</header>",
         "embedded-data insertion",
     )
 
 
-def export(data: Path, viewer: Path, html: Path) -> None:
+def export(
+    data: Path,
+    viewer: Path,
+    html: Path,
+    *,
+    dataset_config: Path | None = None,
+    design_tokens: Path | None = None,
+) -> None:
     """Write one self-contained HTML viewer from an existing snapshot.
 
     ``data`` is the snapshot directory, ``viewer`` the entry-point script whose
@@ -212,11 +222,27 @@ def export(data: Path, viewer: Path, html: Path) -> None:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     manifest = module.reconcile_dates(json.loads((data / "manifest.json").read_text()))
+    if dataset_config is not None:
+        manifest["dataset"] = load_dataset_configuration(dataset_config)
+    elif manifest.get("dataset") is not None:
+        manifest["dataset"] = validate_dataset_configuration(manifest["dataset"])
+    tokens, presentation = resolve_viewer_presentation(manifest, design_tokens)
+    manifest["viewer_presentation"] = presentation
     with closing(
         sqlite3.connect(f"file:{(data / 'landuse.sqlite').resolve()}?mode=ro", uri=True)
     ) as connection:
         blocks = embedded_snapshot_blocks(connection, manifest)
-    output = _prepare_standalone_html(module.HTML, blocks)
+    renderer = getattr(module, "render_viewer", None)
+    if callable(renderer) and hasattr(module, "IMAGERY_MODE"):
+        template = renderer(
+            imagery=module.IMAGERY_MODE,
+            design_tokens=tokens,
+        )
+    else:
+        if design_tokens is not None:
+            raise ValueError("The selected viewer does not support design-token overrides")
+        template = module.HTML
+    output = _prepare_standalone_html(template, blocks)
     html.write_text(output, encoding="utf-8")
     print(f"Wrote {html}: {html.stat().st_size / 1048576:.2f} MiB", flush=True)
 
@@ -226,5 +252,13 @@ if __name__ == "__main__":
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--viewer", type=Path, required=True)
     parser.add_argument("--html", type=Path, required=True)
+    parser.add_argument("--dataset-config", type=Path)
+    parser.add_argument("--design-tokens", type=Path)
     arguments = parser.parse_args()
-    export(arguments.data, arguments.viewer, arguments.html)
+    export(
+        arguments.data,
+        arguments.viewer,
+        arguments.html,
+        dataset_config=arguments.dataset_config,
+        design_tokens=arguments.design_tokens,
+    )

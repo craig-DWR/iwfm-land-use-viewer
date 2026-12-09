@@ -34,6 +34,8 @@ from model_configuration import (
     apply_legacy_zone_names,
 )
 from viewer_renderer import render_viewer
+from viewer_metadata import load_dataset_configuration, validate_dataset_configuration
+from viewer_presentation import resolve_viewer_presentation
 
 if TYPE_CHECKING:
     from iwfm_build import AdapterBuild
@@ -592,6 +594,7 @@ def build_manifest(
     source_dates: dict[str, list[str]],
     codes: dict[str, list[str]],
     adapter_build: AdapterBuild,
+    viewer_metadata: dict,
 ) -> dict:
     """Assemble and reconcile the snapshot manifest without changing key order."""
     min_date = f"{args.start_year - 1}-01-01"
@@ -639,7 +642,33 @@ def build_manifest(
             manifest["zone_display"] = resolve_zone_configuration(
                 {}, zone_ids=zone_ids, zone_labels=zone_labels
             )
+    manifest.update(viewer_metadata)
     return manifest
+
+
+def apply_viewer_metadata(manifest: dict, args: argparse.Namespace) -> dict:
+    """Apply optional dataset and token overrides without changing snapshot data."""
+    dataset_config = getattr(args, "dataset_config", None)
+    if dataset_config is not None:
+        manifest["dataset"] = load_dataset_configuration(Path(dataset_config))
+    else:
+        dataset = manifest.get("dataset")
+        if dataset is not None:
+            manifest["dataset"] = validate_dataset_configuration(dataset)
+
+    design_tokens_path = getattr(args, "design_tokens", None)
+    tokens, presentation = resolve_viewer_presentation(
+        manifest,
+        Path(design_tokens_path) if design_tokens_path is not None else None,
+    )
+    manifest["viewer_presentation"] = presentation
+
+    project_schema_version = getattr(args, "project_schema_version", None)
+    if project_schema_version is not None:
+        if type(project_schema_version) is not int or project_schema_version not in (1, 2):
+            raise ValueError("project schema version must be 1 or 2")
+        manifest["project_schema_version"] = project_schema_version
+    return tokens
 
 
 def build(args: argparse.Namespace, *, imagery: str) -> None:
@@ -668,8 +697,10 @@ def build(args: argparse.Namespace, *, imagery: str) -> None:
     from iwfm_build import AdapterBuild, validate_build_options
 
     validate_build_options(args)
+    viewer_metadata = {}
+    design_tokens = apply_viewer_metadata(viewer_metadata, args)
     adapter_build = AdapterBuild(args)
-    html = render_viewer(imagery=imagery)
+    html = render_viewer(imagery=imagery, design_tokens=design_tokens)
     input_directory, output_directory = Path(args.input), Path(args.output)
     output_directory.mkdir(parents=True, exist_ok=True)
     paths = adapter_build.paths
@@ -702,6 +733,7 @@ def build(args: argparse.Namespace, *, imagery: str) -> None:
             source_dates,
             codes,
             adapter_build,
+            viewer_metadata,
         )
         (output_directory / "manifest.json").write_text(
             json.dumps(manifest, indent=2), encoding="utf-8"
@@ -905,8 +937,9 @@ def serve(args: argparse.Namespace, *, imagery: str) -> None:
     """
     out = Path(args.output)
     manifest = reconcile_dates(json.loads((out / "manifest.json").read_text()))
+    design_tokens = apply_viewer_metadata(manifest, args)
     db = out / "landuse.sqlite"
-    html = render_viewer(imagery=imagery)
+    html = render_viewer(imagery=imagery, design_tokens=design_tokens)
 
     @lru_cache(maxsize=100)
     def chosen(year: int) -> dict[str, str]:
@@ -1164,8 +1197,9 @@ def export_web(args: argparse.Namespace, *, imagery: str) -> None:
     lacks a stored vector for a selected endpoint.
     """
     snapshot_directory, out = Path(args.output), Path(args.web_output)
-    html = render_viewer(imagery=imagery)
     manifest = reconcile_dates(json.loads((snapshot_directory / "manifest.json").read_text()))
+    design_tokens = apply_viewer_metadata(manifest, args)
+    html = render_viewer(imagery=imagery, design_tokens=design_tokens)
     out.mkdir(parents=True, exist_ok=True)
     for generated in ("years", "history"):
         if (out / generated).exists():
@@ -1196,6 +1230,9 @@ def main(*, imagery):
     b.add_argument("--input", required=True)
     b.add_argument("--output", required=True)
     b.add_argument("--start-year", type=int, default=2000)
+    b.add_argument("--dataset-config", type=Path, help="Versioned dataset declaration JSON")
+    b.add_argument("--design-tokens", type=Path, help="Complete versioned design-token JSON")
+    b.add_argument("--project-schema-version", type=int, choices=(1, 2))
     b.add_argument(
         "--utm-zone",
         type=int,
@@ -1208,9 +1245,13 @@ def main(*, imagery):
     s = sub.add_parser("serve")
     s.add_argument("--output", required=True)
     s.add_argument("--port", type=int, default=8765)
+    s.add_argument("--dataset-config", type=Path, help="Override the declared dataset identity")
+    s.add_argument("--design-tokens", type=Path, help="Override the complete design-token asset")
     e = sub.add_parser("export-web")
     e.add_argument("--output", required=True, help="Built explorer snapshot")
     e.add_argument("--web-output", required=True, help="Destination static site directory")
+    e.add_argument("--dataset-config", type=Path, help="Override the declared dataset identity")
+    e.add_argument("--design-tokens", type=Path, help="Override the complete design-token asset")
     args = parser.parse_args()
     if args.action == "build":
         from iwfm_build import validate_build_options

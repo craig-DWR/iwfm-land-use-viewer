@@ -88,8 +88,55 @@ _BROWSER_PROBE = r"""
       manifest.labels['nonponded:OR']==='Shared'&&
       manifest.labels['nonponded:GR']==='Shared'&&
       manifest.labels['nonponded:AL']==='date');
+    const declaredModel='Fixture <img src=x onerror=window.__xss=true> & "declared"';
+    $('about-toggle').click();
+    await waitFor(()=>!$('about-panel').hidden&&
+      $('about-model').textContent===declaredModel,'dataset About details');
+    check('About uses literal owner-declared text and verified manifest facts',
+      $('about-toggle').getAttribute('aria-expanded')==='true'&&
+      $('about-model').textContent===declaredModel&&
+      $('about-model').querySelector('img')===null&&
+      $('viewer-title').textContent===declaredModel+' land use inputs'&&
+      $('dataset-summary').textContent==='synthetic'&&
+      $('status').textContent==='Display years 2019–2019'&&
+      $('dataset-status').textContent==='development'&&
+      !($('viewer-title').textContent+$('dataset-line').textContent).includes('browser-fixture')&&
+      $('about-dataset-id').textContent==='browser-fixture'&&
+      $('about-toggle').textContent.trim()==='About this viewer and dataset'&&
+      $('about-source-coverage').childElementCount===Object.keys(manifest.dates).length&&
+      $('about-map-coverage').textContent==='2019–2019'&&
+      $('about-dataset-schema').textContent==='Version 1'&&
+      $('about-project-schema').textContent==='Version 2'&&
+      $('about-interface').textContent==='Version 1.0'&&
+      $('about-token-schema').textContent==='Version 1'&&
+      $('about-token-asset').textContent.startsWith('explicit override · SHA-256 ')&&
+      $('about-software').textContent==='Not defined'&&
+      $('about-revision').textContent==='Not recorded'&&
+      manifest.project_schema_version===2&&window.__xss!==true,
+      JSON.stringify({model:$('about-model').textContent,
+        headerLine:$('dataset-line').textContent.replace(/\s+/g,' ').trim(),
+        toggle:$('about-toggle').textContent.trim(),
+        coverage:$('about-map-coverage').textContent,
+        sourceCount:$('about-source-coverage').childElementCount}));
+    check('shared token override controls the rendered header',
+      getComputedStyle(document.querySelector('header')).backgroundColor==='rgb(16, 32, 48)',
+      getComputedStyle(document.querySelector('header')).backgroundColor);
+    check('shared token override controls rendered control styling',
+      getComputedStyle($('go')).backgroundColor==='rgb(225, 210, 195)',
+      getComputedStyle($('go')).backgroundColor);
+    document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+    check('About panel closes with Escape and returns keyboard focus',
+      $('about-panel').hidden&&document.activeElement===$('about-toggle'),
+      `${$('about-panel').hidden}/${document.activeElement?.id}`);
     await waitFor(()=>$('maplegend')?.textContent.includes('acres'),
       'map legend initialization');
+    check('configured generic model initializes without rice categories',
+      $('metric').value==='group:ag'&&
+      !Object.values(manifest.codes).flat().some(code=>/^RI_|rice/i.test(code))&&
+      manifest.model_configuration.groups[0].color==='#123456',
+      `${$('metric').value}/${Object.values(manifest.codes).flat().join('|')}`);
+    const pixel=(canvas,x,y)=>[...canvas.getContext('2d').getImageData(x,y,1,1).data]
+      .slice(0,3).join(',');
     const canvas=$('map');
     check('map canvas is rendered',canvas.width>0&&canvas.height>0,
       `${canvas.width}x${canvas.height}`);
@@ -109,6 +156,9 @@ _BROWSER_PROBE = r"""
       $('aerial').dispatchEvent(new Event('change',{bubbles:true}));
       check('current mode has no historical imagery selector',imageryControl===null);
     }
+    await waitFor(()=>pixel($('map'),1,1)==='42,59,76','map background token');
+    check('shared token override controls the rendered map canvas background',
+      pixel($('map'),1,1)==='42,59,76',pixel($('map'),1,1));
     const legend=$('maplegend');
     check('configured legend text remains literal',
       legend.querySelector('img')===null&&legend.textContent.startsWith(groupLabel)&&
@@ -143,6 +193,9 @@ _BROWSER_PROBE = r"""
       'single-element map selection');
     check('canvas hit-testing selects element 1',
       selectedIds.size===1&&selectedIds.has(1),[...selectedIds]);
+    await waitFor(()=>pixel($('chart'),1,1)==='245,230,215','chart background token');
+    check('shared token override controls the rendered chart canvas background',
+      pixel($('chart'),1,1)==='245,230,215',pixel($('chart'),1,1));
     check('July 1 map date and source endpoints are retained',
       $('valuedate').textContent==='Areas on July 1, 2019'&&
       $('periods').textContent.includes('Input intervals covering July 1, 2019')&&
@@ -568,6 +621,135 @@ _UNCONFIGURED_BROWSER_PROBE = r"""
 """
 
 
+# Representative widths follow the L4.2 acceptance viewports; they are not fixed layouts.
+_LAYOUT_VIEWPORTS = ((1366, 768), (1536, 864), (1920, 1080), (640, 900))
+
+_VIEWPORT_PROBE = r"""
+(()=>{
+  const parameters=new URLSearchParams(location.search);
+  const output=document.createElement('pre');
+  output.id='browser-test-result';
+  output.textContent=JSON.stringify({
+    deployment:parameters.get('deployment'),imagery:parameters.get('imagery'),passed:true,
+    assertions:[{name:'viewport measured',passed:true,actual:innerWidth+'x'+innerHeight}],
+    metrics:{viewport:[innerWidth,innerHeight]},errors:[]
+  });
+  document.body.append(output);
+})()
+"""
+
+_LAYOUT_BROWSER_PROBE = r"""
+(async()=>{
+  const assertions=[];
+  const check=(name,passed,actual='')=>assertions.push({
+    name,passed:!!passed,actual:String(actual)
+  });
+  const waitFor=async(test,name)=>{
+    const deadline=Date.now()+10000;
+    while(Date.now()<deadline){
+      if(test())return;
+      await new Promise(resolve=>setTimeout(resolve,25));
+    }
+    throw Error('Timed out waiting for '+name);
+  };
+  const box=target=>{
+    const rect=(typeof target==='string'?$(target):target).getBoundingClientRect();
+    return {left:Math.round(rect.left),top:Math.round(rect.top),
+      right:Math.round(rect.right),bottom:Math.round(rect.bottom),
+      width:Math.round(rect.width),height:Math.round(rect.height)};
+  };
+  const metrics={};
+  try{
+    await waitFor(()=>typeof manifest!=='undefined'&&manifest&&geometry.length===2&&
+      typeof $('map').onpointerdown==='function'&&
+      $('maplegend')?.textContent.includes('acres'),'layout initialization');
+    const width=innerWidth,height=innerHeight;
+    const narrow=width<=Number.parseFloat(tokenValue('layout-narrow-breakpoint'));
+    const header=box(document.querySelector('header'));
+    const toggle=box('about-toggle');
+    Object.assign(metrics,{viewport:[width,height],narrow,header,toggle});
+    check('header and About control are visible',
+      header.top>=0&&header.bottom<=height&&toggle.width>0&&
+      toggle.left>=0&&toggle.right<=width,JSON.stringify({header,toggle}));
+    await waitFor(()=>$('dataset-status').textContent!=='','header dataset declaration');
+    const title=box('viewer-title'),line=box('dataset-line');
+    const statusStyle=getComputedStyle($('dataset-status'));
+    Object.assign(metrics,{title,line});
+    check('dataset information follows the title and status is outlined',
+      (narrow?line.top>=title.bottom-1:line.left>=title.right&&line.right<=toggle.left)&&
+      statusStyle.borderTopStyle==='solid'&&statusStyle.display!=='none',
+      JSON.stringify({title,line,toggle,border:statusStyle.borderTopStyle}));
+    check('page has no horizontal overflow',
+      document.documentElement.scrollWidth<=width+1,
+      document.documentElement.scrollWidth);
+    const controls=['mode','year','metric'].map(box);
+    metrics.controls=controls;
+    check('principal controls are visible without scrolling',
+      controls.every(rect=>rect.width>0&&rect.top>=header.bottom-1&&rect.bottom<=height),
+      JSON.stringify(controls));
+    const map=box('map');
+    metrics.map=map;
+    check('map workspace has a usable rendered size',
+      map.width>=(narrow?240:400)&&map.height>=250,JSON.stringify(map));
+    if(!narrow)check('desktop map fits below the header within the viewport',
+      map.top>=header.bottom-1&&map.bottom<=height+1,JSON.stringify(map));
+    if(!narrow)check('desktop workspace fits without page scrolling',
+      document.documentElement.scrollHeight<=height+1,
+      document.documentElement.scrollHeight);
+    if(narrow)check('narrow map follows a bounded control panel',
+      map.top<=height*1.25,JSON.stringify(map));
+    const first=geometry.find(item=>item.id===1);
+    const center=first.xy.reduce((sum,point)=>[sum[0]+point[0]/first.xy.length,
+      sum[1]+point[1]/first.xy.length],[0,0]);
+    const canvas=$('map');
+    canvas.setPointerCapture=()=>{};
+    const [x,y]=screen(center);
+    canvas.onpointerdown({button:0,pointerId:43,offsetX:x,offsetY:y,shiftKey:false});
+    canvas.onpointerup({button:0,pointerId:43,offsetX:x,offsetY:y,shiftKey:false});
+    await waitFor(()=>selectedData&&chartState,'layout chart selection');
+    const chart=box('chart');
+    metrics.chart=chart;
+    check('chart has a usable rendered size',chart.width>=240&&chart.height>=150,
+      JSON.stringify(chart));
+    $('about-toggle').click();
+    await waitFor(()=>!$('about-panel').hidden&&
+      $('about-model').textContent!=='Not recorded','About panel opening');
+    const panel=$('about-panel'),about=box(panel);
+    metrics.about=about;
+    check('About panel is anchored below the header and inside the viewport',
+      about.top>=header.bottom-1&&about.bottom<=height+1&&
+      about.left>=0&&about.right<=width+1,JSON.stringify(about));
+    panel.scrollTop=panel.scrollHeight;
+    const last=box('about-source-coverage');
+    check('complete About content can be scrolled into view',
+      panel.scrollTop+panel.clientHeight>=panel.scrollHeight-1&&
+      last.bottom<=about.bottom+1,
+      JSON.stringify({scrollTop:panel.scrollTop,client:panel.clientHeight,
+        scrollHeight:panel.scrollHeight,last}));
+    document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+    check('Escape closes the About panel and restores focus',
+      panel.hidden&&document.activeElement===$('about-toggle'),
+      document.activeElement?.id);
+    check('no uncaught browser errors',window.__browserErrors.length===0,
+      window.__browserErrors.join(' | '));
+  }catch(error){
+    assertions.push({name:'layout probe completed',passed:false,
+      actual:error.stack||String(error)});
+  }
+  const parameters=new URLSearchParams(location.search);
+  window.__browserTestReport={
+    deployment:parameters.get('deployment'),imagery:parameters.get('imagery'),
+    passed:assertions.length>0&&assertions.every(assertion=>assertion.passed),
+    assertions,metrics,errors:window.__browserErrors||[]
+  };
+  const output=document.createElement('pre');
+  output.id='browser-test-result';
+  output.textContent=JSON.stringify(window.__browserTestReport);
+  document.body.append(output);
+})()
+"""
+
+
 def discover_browsers():
     requested = os.environ.get("IWFM_LAND_USE_BROWSER")
     if requested:
@@ -635,9 +817,9 @@ def _instrument_html(html, probe=_BROWSER_PROBE):
         "addEventListener('unhandledrejection',event=>"
         "window.__browserErrors.push(String(event.reason)));</script>"
     )
-    if html.count("<script>") != 1 or html.count("</html>") != 1:
+    if html.count("</header>") != 1 or html.count("</html>") != 1:
         raise AssertionError("Browser fixture template markers must each occur exactly once")
-    html = html.replace("<script>", prelude + "<script>", 1)
+    html = html.replace("</header>", prelude + "</header>", 1)
     return html.replace("</html>", f"<script>{probe}</script></html>", 1)
 
 
@@ -904,6 +1086,29 @@ class BrowserVerificationTests(unittest.TestCase):
         }
         config_path = fixture / "presentation.json"
         config_path.write_text(json.dumps(configuration), encoding="utf-8")
+        dataset_config = fixture / "dataset.json"
+        dataset_config.write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "model": 'Fixture <img src=x onerror=window.__xss=true> & "declared"',
+                    "dataset_id": "browser-fixture",
+                    "version_label": "synthetic",
+                    "status": "development",
+                    "status_note": "Synthetic owner declaration for browser checks.",
+                }
+            ),
+            encoding="utf-8",
+        )
+        tokens = json.loads(
+            (ROOT / "viewer_assets" / "design_tokens.json").read_text(encoding="utf-8")
+        )
+        tokens["colors"]["header_background"] = "#102030"
+        tokens["colors"]["map_background"] = "#2A3B4C"
+        tokens["colors"]["chart_background"] = "#F5E6D7"
+        tokens["colors"]["button_background"] = "#E1D2C3"
+        token_path = fixture / "design-tokens.json"
+        token_path.write_text(json.dumps(tokens), encoding="utf-8")
 
         cls.modes = {
             "current": "c2vsim_landuse_explorer_expanded.py",
@@ -928,6 +1133,9 @@ class BrowserVerificationTests(unittest.TestCase):
                 zone_definition=str(zone_definition),
                 coverage_start="2018-10-01",
                 model_config=str(config_path),
+                dataset_config=str(dataset_config),
+                design_tokens=str(token_path),
+                project_schema_version=2,
             )
             modules[imagery].build(args)
             standalone = cls.outputs / imagery / "standalone.html"
@@ -1131,7 +1339,52 @@ class BrowserVerificationTests(unittest.TestCase):
             "Direct-file standalone browser regressions:\n" + json.dumps(failures, indent=2),
         )
 
-    def _run_page(self, browser_name, executable, url, deployment, imagery):
+    def test_representative_responsive_layouts(self):
+        failures = []
+        cases = [("current", size) for size in _LAYOUT_VIEWPORTS]
+        cases += [("historical-naip", _LAYOUT_VIEWPORTS[0]), ("historical-naip", (640, 900))]
+        calibration = self.outputs / "viewport-calibration.html"
+        calibration.write_text(
+            f"<!doctype html><html><body><script>{_VIEWPORT_PROBE}</script></body></html>",
+            encoding="utf-8",
+        )
+        for name, executable in self.browsers:
+            # Headless window sizes include browser insets; calibrate to CSS viewport sizes.
+            measured = self._run_page(
+                name, executable, calibration.resolve().as_uri(), "viewport", "none"
+            )["metrics"]["viewport"]
+            insets = (1600 - measured[0], 1000 - measured[1])
+            for imagery, (width, height) in cases:
+                standalone = self.outputs / imagery / "standalone.html"
+                browser_file = self.outputs / imagery / f"layout-{width}x{height}.html"
+                browser_file.write_text(
+                    _instrument_html(standalone.read_text(encoding="utf-8"), _LAYOUT_BROWSER_PROBE),
+                    encoding="utf-8",
+                )
+                report = self._run_page(
+                    name,
+                    executable,
+                    browser_file.resolve().as_uri(),
+                    f"layout-{width}x{height}",
+                    imagery,
+                    window_size=(width + insets[0], height + insets[1]),
+                )
+                viewport = report["metrics"].get("viewport")
+                if (
+                    not report["passed"]
+                    or not viewport
+                    or abs(viewport[0] - width) > 2
+                    or abs(viewport[1] - height) > 2
+                ):
+                    failures.append(report)
+        self.assertFalse(
+            failures,
+            "Responsive layout regressions:\n" + json.dumps(failures, indent=2),
+        )
+
+    def _run_page(
+        self, browser_name, executable, url, deployment, imagery, window_size=(1600, 1000)
+    ):
         url += f"?deployment={deployment}&imagery={imagery}"
         try:
             with tempfile.TemporaryDirectory(prefix="iwfm-l41-profile-") as profile:
@@ -1147,7 +1400,7 @@ class BrowserVerificationTests(unittest.TestCase):
                         "--no-default-browser-check",
                         "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
                         f"--user-data-dir={profile}",
-                        "--window-size=1600,1000",
+                        f"--window-size={window_size[0]},{window_size[1]}",
                         "--virtual-time-budget=15000",
                         "--dump-dom",
                         url,
@@ -1192,7 +1445,7 @@ class BrowserVerificationTests(unittest.TestCase):
         markers = (
             API_MARKER,
             STARTUP_MARKER,
-            "<script>",
+            "</header>",
         )
         template = "\n".join(markers)
         for marker in markers:

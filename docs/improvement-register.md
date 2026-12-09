@@ -207,6 +207,90 @@ adopting any of these conventions.
   shared map boundary color can be changed through configuration alone,
   followed by rebuilding and visual checks in both imagery modes. Keep
   readers, category identities/colors, and technical results unchanged.
+- **Owner decisions (December 8, 2026):** D04 approves extending the existing
+  saved-project and model-presentation architecture with explicitly versioned
+  configuration, distinct dataset declarations, and explicit model-specific
+  defaults while preserving version-1 configurations. D05 approves a
+  complete, validated, versioned semantic design-token asset with an optional
+  compatible complete local replacement selected through saved project
+  configuration; partial overrides and inheritance are excluded. D06 and D07
+  remain deferred. Accepted diversion coordination references: Stage 5A
+  `afff2cbf`, Stage 5B `15097d3bcc90dcd17e4f1fe6b5c877f4ad5ddfc9`, and Stage
+  5C `3ff5d20302a21974120bf424500dd96d99d16614` (chart presentation, tooltip,
+  and dynamic legend conventions, for L4.3 alignment).
+- **L4.2 implementation (pending independent review):** Project format 2
+  (`"version": 2`, recorded in the manifest as `project_schema_version`) adds
+  a required `dataset_config`, an optional complete `design_tokens` file, and
+  an optional `inputs.model_directory`; model input paths resolve from that
+  directory when supplied, and other paths from the project file. Format 1
+  files build unchanged. The
+  [dataset declaration](../viewer_metadata.py) records the owner-declared
+  `model`, `dataset_id`, `version_label`, `status` (`development`, `release`,
+  `historical-reference`, `unspecified`), and optional `status_note`; the
+  viewer displays these as declarations and does not verify them. Configured
+  models use their validated `initial_map_category`; unconfigured snapshots
+  keep the explicit C2VSimFG defaults (including `All rice`). The
+  [token module](../viewer_presentation.py) validates the complete versioned
+  asset (schema 1; unknown, missing, unsafe, duplicate-key, and out-of-range
+  values rejected) and generates CSS custom properties used by the shared
+  template and by map and chart canvas drawing. The manifest records token
+  schema, source (`default` or `explicit override`), and SHA-256; existing
+  snapshots without this metadata fall back to defaults. Overrides change
+  presentation only; snapshot data is unchanged. The header shows the model
+  title, declared dataset version, common map display years, and declared
+  status; the About panel
+  separates owner-declared facts from facts recorded by the snapshot and
+  viewer, and reports unavailable software version and build revision as
+  unavailable rather than inventing them. Configuration text is rendered as
+  literal text. The desktop workspace uses the rendered header height; narrow
+  layouts stack panels and keep the About control beside the title.
+- **L4.2 verification:** 131 maintained tests passed without skips (118
+  accepted baseline plus 13 new), including actual Chrome and Edge execution
+  of header, About open/close and focus, literal metadata, token-applied
+  button, map-canvas and chart-canvas pixels, non-rice configured
+  initialization, direct-file standalone operation, and representative
+  layouts at 1366×768, 1536×864, 1920×1080, and 640×900. A synthetic
+  comparison of the HEAD and working-tree source across 12 builds (three
+  decks, both configured imagery modes, both direct entry points) found
+  identical SQLite bytes, technical manifest content, standalone geometry and
+  value blocks, and static-export data; only the new `viewer_presentation`
+  and `project_schema_version` manifest keys and presentation HTML differ.
+  The accepted operational snapshot (219,484,160 bytes, SHA-256
+  `f49d467f…e656c`) was used read-only for a representative external
+  standalone viewer and remained unchanged. A configuration-only boundary
+  demonstration rebuilt a synthetic format-2 project in both imagery modes
+  with the default asset and with a complete token file changing only
+  `colors.map_boundary`; the SQLite snapshots were byte-identical, the
+  manifest recorded the token source, and screenshots showed the override
+  color only in the override builds.
+- **L4.2a owner visual-review corrections (pending final visual
+  acceptance):** After comparing the representative operational viewer with
+  the diversion viewer, the header follows the accepted diversion Stage
+  5A/5C convention: an 18 px bold title; dataset information immediately
+  after the title (declared `version_label`, then `Display years
+  <first>–<last>` from the snapshot's common map display coverage) in the
+  base font size; the declared `status` as an outlined label; and a
+  right-aligned, outlined "About this viewer and dataset" control with a
+  ▸/▾ disclosure indicator. The redundant model name and the technical
+  `dataset_id` were removed from the header and remain in About. Header
+  padding and minimum height now use 16 px and 54 px token values. Header
+  text comes only from the dataset declaration and snapshot manifest, is
+  rendered as literal text, and is omitted when not declared; status is
+  shown as declared and is not inferred. Known differences from the
+  diversion header: the gap between items and the status and About font
+  size use the existing land-use tokens (8 px and 12 px rather than 10 px and
+  13 px), because changing those shared values would also restyle the side
+  panels. Browser checks verify header content, removal of the dataset ID,
+  placement after the title, the outlined status, and narrow wrapping. The
+  revised operational standalone viewer was exported from the unchanged
+  accepted snapshot.
+- **Proposed disposition and remaining work:** The LU-03 acceptance
+  requirements above are implemented and verified, including the
+  configuration-only boundary color change. Propose closing LU-03 after
+  independent technical review, owner visual acceptance, and hosted CI.
+  Final cross-viewer boundary styling alignment (L4.3) and software
+  version/build-revision recording remain with LU-12 and LU-13. LU-11 and
+  LU-12 remain open. The formal status remains eight closed and five open.
 
 ### LU-04 — Repository and generated-artifact safeguards
 
@@ -850,6 +934,24 @@ adopting any of these conventions.
   coordination with LU-03, evaluate explicit ZoneBudget file selection and
   consequential model-specific defaults. Do not apply C2VSimFG-specific
   defaults silently to other IWFM models.
+- **L4.3 side-panel requirements (owner visual review, December 8, 2026):**
+  L4.3 shall:
+  - Minimize unnecessary scrolling in both side panels.
+  - Evaluate relocating Map appearance onto the map, following the diversion
+    precedent.
+  - Reduce redundant padding, headings, and nested containers.
+  - Prioritize primary geographic and thematic navigation.
+  - Keep chart-category selection readily accessible.
+  - Move download controls near the beginning of the chart section.
+  - Consolidate the fixed chart readout and legend into the planned dynamic
+    legend.
+  - Avoid unnecessarily large empty chart and readout areas when nothing is
+    selected.
+  - Preserve useful land-use-specific functionality.
+  - Evaluate both the initial view and views with selected records at
+    representative laptop viewport sizes.
+
+  These were not implemented in L4.2 or L4.2a.
 
 ### LU-13 — Release, licensing, technical documentation, and maintenance practices
 
