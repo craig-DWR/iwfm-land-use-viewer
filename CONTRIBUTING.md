@@ -57,6 +57,7 @@ land-use inputs when checking reader parity.
 | Shared map/chart/selection/CSV/PNG template | [viewer_assets/base.html](viewer_assets/base.html) |
 | Current/historical imagery fragments and assembly | [viewer_assets/imagery.json](viewer_assets/imagery.json), [viewer_renderer.py](viewer_renderer.py): `render_viewer` |
 | Declared dataset identity and strict shared presentation tokens | [viewer_metadata.py](viewer_metadata.py), [viewer_presentation.py](viewer_presentation.py), [viewer_assets/design_tokens.json](viewer_assets/design_tokens.json) |
+| Standalone export-period validation and source-interval selection | [viewer_coverage.py](viewer_coverage.py): `prepare_export_manifest` |
 | Dataset-aware header and responsive About panel | [viewer_assets/about_panel.html](viewer_assets/about_panel.html), [viewer_assets/about_panel.js](viewer_assets/about_panel.js), [viewer_presentation.py](viewer_presentation.py): `viewer_styles` |
 | Stable IDs, labels/groups/colors, branding, zone terminology/names, compatibility hooks | [model_configuration.py](model_configuration.py): `resolve_configuration`, `resolve_zone_configuration`, `prepare_template` |
 | Single-file HTML encoding and browser data API | [export_landuse_standalone.py](export_landuse_standalone.py): `export`, `API` |

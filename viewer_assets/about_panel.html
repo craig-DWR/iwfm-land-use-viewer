@@ -22,6 +22,8 @@
   <h3>Recorded by the snapshot and viewer</h3>
   <dl>
     <dt>Common map display years</dt><dd id="about-map-coverage">Not recorded</dd>
+    <dt>Snapshot map display years</dt><dd id="about-snapshot-map-coverage">Not recorded</dd>
+    <dt>Viewer chart coverage</dt><dd id="about-export-coverage">Not recorded</dd>
     <dt>Input reader</dt><dd id="about-reader">Not recorded</dd>
     <dt>Project configuration schema</dt><dd id="about-project-schema">Not recorded</dd>
     <dt>Viewer software version</dt><dd id="about-software">Not defined</dd>
@@ -31,12 +33,14 @@
     <dt>Design-token asset</dt><dd id="about-token-asset">Not recorded</dd>
   </dl>
   <p class="about-note">
-    IWFM interval-ending timestamps are normalized to midnight endpoints in the snapshot.
-    Each source retains independent coverage. For display year Y, July 1 is the map query
-    date; it does not determine the year assigned to an input endpoint. Map display coverage
-    is the common period available across sources.
+    IWFM interval-ending timestamps remain the source's original normalized midnight
+    endpoints. Each source retains independent coverage. For display year Y, July 1 is the
+    map query date. A restricted standalone export clips chart and download coverage without
+    changing source endpoints or acreage values.
   </p>
-  <p class="about-note">Normalized snapshot endpoints by source:</p>
+  <p class="about-note">Source interval endpoints embedded in this viewer:</p>
   <ul id="about-source-coverage"></ul>
+  <p class="about-note">Source interval endpoints retained in the SQLite snapshot:</p>
+  <ul id="about-snapshot-source-coverage"></ul>
   <p id="about-error" role="alert" hidden></p>
 </section>

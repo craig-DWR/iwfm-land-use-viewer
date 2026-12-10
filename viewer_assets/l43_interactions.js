@@ -440,7 +440,16 @@
       const endIndex = records.findIndex((record) => record.effective > date);
       if (endIndex < 0) return `${source}: no input coverage`;
       const end = records[endIndex].effective;
-      if (endIndex === 0) return `${source}: first retained interval through ${end} (exclusive end)`;
+      if (endIndex === 0) {
+        const sourceCoverage = manifest.export_coverage?.sources?.[source];
+        const sourceStart = sourceCoverage?.first_interval_start;
+        const chartStart = manifest.export_coverage?.effective?.chart_start;
+        return sourceStart
+          ? `${source}: original interval ${sourceStart} to ${end}; viewer begins ${chartStart}`
+          : manifest.export_coverage?.restricted
+            ? `${source}: preceding source endpoint not retained; viewer begins ${chartStart}`
+            : `${source}: first retained interval through ${end} (exclusive end)`;
+      }
       const start = records[endIndex - 1].effective;
       return `${source}: ${start} inclusive to ${end} exclusive`;
     });

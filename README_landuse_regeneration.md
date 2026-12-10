@@ -22,7 +22,8 @@ or an iwfm-io installation.
 - `iwfm_build.py` — supplies command-line build options for the shared command interface, even when you only serve or export. Its third-party reader imports are used only for ingestion.
 - `c2vsim_landuse_explorer_expanded.py` — current-imagery compatibility script; keeps the original build, serve, and export-web commands and exposes current-mode `HTML`.
 - `c2vsim_landuse_explorer_naip.py` — historical-NAIP compatibility script; keeps the same commands and exposes historical-mode `HTML`.
-- `export_landuse_standalone.py` — compresses a built SQLite snapshot into one HTML file using either template.
+- `export_landuse_standalone.py` and `viewer_coverage.py` — select the standalone
+  coverage and compress a built SQLite snapshot into one HTML file.
 - `viewer_renderer.py`, `viewer_metadata.py`, `viewer_presentation.py`,
   `viewer_assets/base.html`, `viewer_assets/imagery.json`,
   `viewer_assets/design_tokens.json`, `viewer_assets/about_panel.html`,
@@ -88,6 +89,64 @@ exporting an existing snapshot. The same optional overrides are available for
 `serve` and `export-web`; they affect the viewer and returned/exported
 manifest, not the snapshot database or on-disk manifest.
 
+For a recent-history viewer that retains the latest available model inputs,
+usually specify only a start year. For example, this starts the chart on
+January 1, 2015 and retains each source's actual ending date:
+
+```powershell
+python -S .\export_landuse_standalone.py --data $Snapshot --viewer .\c2vsim_landuse_explorer_expanded.py --html (Join-Path $Output 'landuse_2015-onward.html') --export-start-year 2015
+```
+
+Specify an end year only when you want to stop after a complete calendar year.
+For example, this creates a 2015–2023 viewer from the same snapshot:
+
+```powershell
+python -S .\export_landuse_standalone.py --data $Snapshot --viewer .\c2vsim_landuse_explorer_expanded.py --html (Join-Path $Output 'landuse_2015-2023.html') --export-start-year 2015 --export-end-year 2023
+```
+
+The start bound begins chart inspection on January 1 of that year. The end
+bound includes December 31 and uses January 1 of the following year as an
+exclusive chart/download boundary. Each source must cover the requested
+calendar period; an unsupported, reversed, or incomplete period fails with an
+error instead of being expanded or truncated. The exporter retains the source
+value active at the start and the boundary value needed through the end, while
+preserving each original IWFM interval endpoint and its stored float32 values.
+Chart inspection and the existing CSV/PNG actions are limited to the effective
+viewer period. The source snapshot is opened read-only and is unchanged.
+For the accepted C2VSimFG v1.5 reference, a 2015–2024 request is rejected:
+nonponded, native, and urban source coverage does not extend through December
+31, 2024, even though July 1 maps are available through 2024. A 2015 start-only
+export retains those three sources through September 30, 2024 and ponded
+coverage through March 31, 2025, without extrapolation.
+
+Either bound may be omitted. An omitted start uses the snapshot's configured
+chart start. An omitted end retains each source's independent available tail,
+including intervals beyond the last common July 1 map year. With no bounds,
+the exporter keeps the existing unrestricted behavior and embeds every stored
+source interval.
+
+The same period can be selected in a format-1 or format-2 project file with an
+optional top-level `standalone_export_period` object, for example:
+
+```json
+"standalone_export_period": {"start_year": 2015, "end_year": 2023}
+```
+
+This setting affects only the standalone HTML output. If `snapshot_directory`
+is configured, it still retains the complete history available to that build;
+later period variants can be exported directly from that snapshot. Existing
+project files that omit this object keep their accepted behavior.
+
+Local `serve` and static-site `export-web` continue to expose the full
+snapshot; restricted periods are not supported for those deployment forms.
+The standalone About panel distinguishes snapshot endpoint coverage from the
+viewer chart period and common July 1 map years.
+In standalone metadata, `snapshot_coverage.common_map_end` is the snapshot's
+original exclusive common endpoint. The viewer's `coverage_end` is the
+exclusive common endpoint after applying any end bound. It is not necessarily
+the end of each charted source. `export_coverage.effective.chart_end_exclusive`
+is set only when an end year was explicitly requested.
+
 Open either resulting HTML directly in a current Edge, Chrome, or Firefox browser. No Python server, SQLite file, or other accompanying files need to be distributed with it. The aerial imagery needs an internet connection; the land-use data and charts are embedded.
 
 ## Build a snapshot from IWFM inputs
@@ -112,6 +171,16 @@ The coverage start must be at or before January 1 of the display year. The
 adapter retains each source's own intervals and coverage; it does not treat
 missing input as zero.
 
+To retain comprehensive snapshot history within the existing storage rules, set
+`map.start_year` to the earliest full display year whose January 1 is on or
+after the authoritative coverage start and whose July 1 is covered by every
+source. For example, choose 1974 for an October 1, 1973 authoritative start
+if all sources cover July 1, 1974. Initial partial-year records can be retained
+subject to the builder's endpoint cutoff (January 1 of the year before
+`map.start_year`) and authoritative coverage rules. A retained endpoint does
+not establish coverage before the authoritative start, and the viewer does
+not offer a full calendar-year chart for the initial partial year.
+
 Project format 1 remains supported with its existing path behavior. Format 2
 adds an optional `inputs.model_directory`; when present, model input paths are
 relative to that directory, while the model directory, dataset declaration,
@@ -125,6 +194,12 @@ owner-declared, not independently verified. An optional design-token file
 must be a complete version-1 token asset; partial overrides and unknown
 settings are rejected. The default token asset is used when no override is
 specified.
+Both project formats also accept the optional
+`standalone_export_period` object. Supply at least one integer year; do not
+use `null` for the object or a bound. Omitted bounds inherit the snapshot's
+chart start and independent source tails, respectively; the format-2 example
+shows a bounded standalone export. Omit the object to preserve unrestricted
+standalone output.
 
 For a direct adapter build, use the explicit IWFM input paths and configuration
 on either compatibility entry point. Configured builds are recommended,

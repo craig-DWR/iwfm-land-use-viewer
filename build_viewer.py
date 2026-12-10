@@ -38,6 +38,8 @@ class Project:
     zone_definition: Path | None
     coverage_start: str | None
     start_year: int
+    export_start_year: int | None
+    export_end_year: int | None
     utm_zone: int
     imagery: str
     output_html: Path
@@ -96,7 +98,12 @@ def load_project(config_path):
         "imagery",
         "output_html",
     ]
-    optional = ["coverage_start", "snapshot_directory", "overwrite"]
+    optional = [
+        "coverage_start",
+        "snapshot_directory",
+        "overwrite",
+        "standalone_export_period",
+    ]
     if schema_version == 2:
         required.append("dataset_config")
         optional.extend(["design_tokens"])
@@ -175,6 +182,45 @@ def load_project(config_path):
     year = config["map"]["start_year"]
     if type(year) is not int or not 1 <= year <= 9999:
         raise ProjectError("map.start_year: expected an integer calendar year")
+    export_start_year = None
+    export_end_year = None
+    if "standalone_export_period" in config:
+        export_period = config["standalone_export_period"]
+        fields(
+            export_period,
+            [],
+            ["start_year", "end_year"],
+            "standalone_export_period",
+        )
+        export_start_year = export_period.get("start_year")
+        export_end_year = export_period.get("end_year")
+        if not export_period:
+            raise ProjectError("standalone_export_period: provide start_year, end_year, or both")
+        if "start_year" in export_period and (
+            type(export_start_year) is not int or not 1 <= export_start_year <= 9999
+        ):
+            raise ProjectError(
+                "standalone_export_period.start_year: expected an integer calendar year"
+            )
+        if "end_year" in export_period and (
+            type(export_end_year) is not int or not 1 <= export_end_year <= 9998
+        ):
+            raise ProjectError(
+                "standalone_export_period.end_year: expected an integer calendar year from 1 through 9998"
+            )
+        if (
+            export_start_year is not None
+            and export_end_year is not None
+            and export_start_year > export_end_year
+        ):
+            raise ProjectError("standalone_export_period.start_year must not be after end_year")
+        if export_start_year is not None and export_start_year < year:
+            raise ProjectError(
+                "standalone_export_period.start_year must be at least map.start_year; "
+                "build a snapshot with an earlier map.start_year to retain earlier chart coverage"
+            )
+        if export_end_year is not None and export_end_year < year:
+            raise ProjectError("standalone_export_period.end_year must include map.start_year")
     coordinates = config["coordinates"]
     fields(
         coordinates,
@@ -260,6 +306,8 @@ def load_project(config_path):
         zone_definition=zone,
         coverage_start=config.get("coverage_start"),
         start_year=year,
+        export_start_year=export_start_year,
+        export_end_year=export_end_year,
         utm_zone=utm_zone,
         imagery=config["imagery"],
         output_html=output,
@@ -500,6 +548,16 @@ def build_project(project):
                 str(entry),
                 "--html",
                 str(html),
+                *(
+                    ["--export-start-year", str(project.export_start_year)]
+                    if project.export_start_year is not None
+                    else []
+                ),
+                *(
+                    ["--export-end-year", str(project.export_end_year)]
+                    if project.export_end_year is not None
+                    else []
+                ),
             ],
             check=True,
         )

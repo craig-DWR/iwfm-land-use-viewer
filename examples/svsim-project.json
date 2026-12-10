@@ -8,6 +8,7 @@
   },
   "presentation_config": "svsim-presentation.json",
   "map": {"start_year": 2000},
+  "standalone_export_period": {"start_year": 2015, "end_year": 2023},
   "coordinates": {
     "datum": "NAD83",
     "projection": "UTM",

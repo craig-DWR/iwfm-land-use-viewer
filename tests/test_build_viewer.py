@@ -55,6 +55,52 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(project.rootzone_main, self.directory / "root.dat")
         self.assertEqual(project.presentation_config, self.directory / "presentation.json")
         self.assertEqual(project.output_html, self.directory / "output/viewer.html")
+        self.assertIsNone(project.export_start_year)
+        self.assertIsNone(project.export_end_year)
+
+    def test_standalone_export_period_is_optional_in_project_formats_one_and_two(self):
+        for schema_version in (1, 2):
+            with self.subTest(schema_version=schema_version):
+                self.config["version"] = schema_version
+                if schema_version == 2:
+                    self.config["dataset_config"] = "dataset.json"
+                    (self.directory / "dataset.json").write_text(
+                        json.dumps(
+                            {
+                                "version": 1,
+                                "model": "Synthetic IWFM",
+                                "dataset_id": "fixture",
+                                "version_label": "test",
+                                "status": "development",
+                            }
+                        ),
+                        encoding="utf-8",
+                    )
+                self.config["standalone_export_period"] = {
+                    "start_year": 2015,
+                    "end_year": 2024,
+                }
+                project = self.load()
+                self.assertEqual((project.export_start_year, project.export_end_year), (2015, 2024))
+
+    def test_standalone_export_period_rejects_unknown_invalid_and_map_conflicting_fields(self):
+        invalid_periods = (
+            (None, "standalone_export_period: expected an object"),
+            ({}, "provide start_year"),
+            ({"start_year": None, "end_year": 2023}, "start_year: expected an integer"),
+            ({"start_year": 2015, "end_year": None}, "end_year: expected an integer"),
+            ({"start_year": True}, "start_year: expected an integer"),
+            ({"end_year": 2024.0}, "end_year: expected an integer"),
+            ({"start_year": 2015, "unexpected": 2024}, "unsupported fields"),
+            ({"start_year": 2025, "end_year": 2024}, "must not be after end_year"),
+            ({"start_year": 1999}, "must be at least map.start_year"),
+            ({"end_year": 1999}, "must include map.start_year"),
+        )
+        for period, message in invalid_periods:
+            with self.subTest(period=period):
+                self.config["standalone_export_period"] = period
+                with self.assertRaisesRegex(ProjectError, message):
+                    self.load()
 
     def test_project_format_two_resolves_model_inputs_and_dataset_declaration(self):
         model = self.directory / "model"
@@ -267,6 +313,7 @@ class ProjectTests(unittest.TestCase):
 
     def test_one_command_from_another_working_directory(self):
         self.prepare_deck()
+        self.config["standalone_export_period"] = {"start_year": 2019, "end_year": 2019}
         project = self.load()
         command = Path(__file__).resolve().parents[1] / "build_viewer.py"
         with tempfile.TemporaryDirectory() as working:
@@ -292,6 +339,10 @@ class ProjectTests(unittest.TestCase):
             ["nonponded:OR", "nonponded:GR", "nonponded:AL"],
         )
         self.assertEqual((manifest["start_year"], manifest["last_year"]), (2019, 2019))
+        self.assertEqual(
+            manifest["export_coverage"]["effective"]["chart_end_exclusive"],
+            "2020-01-01",
+        )
         self.assertFalse(list(project.output_html.parent.glob(".iwfm-viewer-export-*")))
 
     def test_version_two_project_builds_with_declared_dataset_and_token_override(self):

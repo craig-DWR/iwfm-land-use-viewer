@@ -11,7 +11,7 @@ import tempfile
 import threading
 import time
 import unittest
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from html.parser import HTMLParser
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -21,9 +21,9 @@ from urllib.error import URLError
 from urllib.request import urlopen
 
 import export_landuse_standalone
-from model_configuration import prepare_template
+from model_configuration import prepare_template, resolve_configuration
 from synthetic_inputs import create_adapter_inputs, create_two_element_mesh
-from test_snapshot_deployment import make_snapshot
+from test_snapshot_deployment import make_independent_period_snapshot, make_snapshot
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1493,6 +1493,249 @@ def _query_browser_version(name, executable):
     return version, result.returncode
 
 
+_RESTRICTED_COVERAGE_PROBE = r"""
+(async()=>{
+  const query=new URLSearchParams(location.search);
+  const deployment=query.get('deployment');
+  const assertions=[];
+  const check=(name,passed,actual='')=>assertions.push({
+    name,passed:!!passed,actual:String(actual)
+  });
+  const waitFor=async(test,name)=>{
+    const deadline=Date.now()+10000;
+    while(Date.now()<deadline){
+      if(test())return;
+      await new Promise(resolve=>setTimeout(resolve,25));
+    }
+    throw Error('Timed out waiting for '+name);
+  };
+  const parseCsv=text=>text.replace(/^\uFEFF/,'').trim().split(/\r?\n/).map(line=>{
+    const fields=[];let field='',quoted=false;
+    for(let i=0;i<line.length;i++){
+      const character=line[i];
+      if(quoted&&character==='"'&&line[i+1]==='"'){field+='"';i++}
+      else if(character==='"')quoted=!quoted;
+      else if(character===','&&!quoted){fields.push(field);field=''}
+      else field+=character;
+    }
+    fields.push(field);return fields;
+  });
+  async function verifyMultiyear(startOnly){
+    const lastYear=startOnly?1993:1992;
+    const chartEnd=startOnly?'1994-10-01':'1993-01-01';
+    const effective=manifest.export_coverage.effective;
+    check('snapshot, viewer common coverage and chart boundary are distinct',
+      manifest.snapshot_coverage.common_map_end==='1994-01-01'&&
+      manifest.coverage_end===(startOnly?'1994-01-01':chartEnd)&&
+      effective.common_end_exclusive===manifest.coverage_end&&
+      effective.chart_end_exclusive===(startOnly?null:chartEnd)&&
+      [...$('year').options].map(option=>+option.value).join(',')===
+        (startOnly?'1991,1992,1993':'1991,1992'),JSON.stringify(effective));
+    const mapAt=year=>api(`/api/map?year=${year}&mode=element&codes=P,N&percent=0`);
+    const first=await mapAt(1991),last=await mapAt(lastYear);
+    check('first July map uses different ponded and nonponded boundaries',
+      first.values[1]===140&&first.values[2]===142&&
+      first.effective.ponded==='1991-10-01'&&first.effective.nonponded==='1991-09-01',
+      JSON.stringify(first));
+    check('last July map reports expected acres and source boundaries',
+      last.values[1]===(startOnly?200:170)&&last.values[2]===(startOnly?202:172)&&
+      last.effective.ponded===`${lastYear}-10-01`&&
+      last.effective.nonponded===(startOnly?'1994-06-01':'1992-12-15'),
+      JSON.stringify(last));
+    for(const year of [1990,lastYear+1]){
+      let message;
+      try{await mapAt(year)}catch(error){message=error.message}
+      check(`map rejects year ${year}`,message==='Year outside input coverage',message);
+    }
+
+    await select(1);
+    await select(2,true);
+    $('nonpondedgroup').checked=true;
+    document.querySelectorAll('.cat').forEach(box=>{box.checked=['P','N','V'].includes(box.value)});
+    renderDetail();
+    const series=chartState.groupsNow;
+    const group=series.find(item=>item.id==='group:irrigated');
+    const native=series.find(item=>item.codes.join()==='V');
+    const beginning=chartState.rows[0];
+    check('January 1 chart aggregates two elements and both group members, preserving zero',
+      selectedData.ids.join()==='1,2'&&selectedData.acres===30&&
+      beginning.date==='1991-01-01'&&chartValue(beginning,group)===282&&
+      chartValue(beginning,native)===0&&
+      manifest.export_coverage.sources.ponded.first_interval_start==='1990-10-01'&&
+      manifest.export_coverage.sources.nonponded.first_interval_start==='1990-04-01',
+      JSON.stringify([...beginning.values]));
+    const rowAt=date=>chartState.rows.find(row=>row.date===date);
+    check('chart applies the nonponded step before the ponded step',
+      chartValue(rowAt('1991-09-01'),group)===302&&
+      chartValue(rowAt('1991-10-01'),group)===322,
+      JSON.stringify(chartState.rows.slice(0,3)));
+    check('chart ends at the effective boundary, with independent tails when unbounded',
+      chartState.rows.at(-1).date===chartEnd&&
+      chartValue(chartState.rows.at(-1),group)===null&&
+      (!startOnly||(manifest.dates.ponded.at(-1)===chartEnd&&
+        manifest.dates.nonponded.at(-1)==='1994-06-01'&&
+        manifest.dates.native.at(-1)==='1994-01-01'&&
+        manifest.dates.urban.at(-1)==='1994-02-01')),
+      JSON.stringify(manifest.dates));
+
+    const originalDownload=downloadBlob,originalPaint=paintChart;
+    let downloaded,painted;
+    downloadBlob=(blob,name)=>{downloaded={blob,name}};
+    paintChart=(hover,output)=>{
+      if(output)painted={hover,state:output.state};
+      return originalPaint(hover,output);
+    };
+    try{
+      for(const scope of ['chart','all']){
+        $('exportscope').value=scope;
+        $('exportscope').dispatchEvent(new Event('change'));
+        $('exportcsv').click();
+        const [header,...rows]=parseCsv(await downloaded.blob.text());
+        const index=name=>header.indexOf(name);
+        const start=index('interval_start_inclusive'),end=index('interval_end_exclusive');
+        const codes=index('category_codes'),acres=index('acres');
+        const cell=(date,category)=>rows.find(row=>row[start]===date&&row[codes]===category)?.[acres];
+        const final=chartEnd;
+        check(`CSV ${scope} scope preserves endpoints, known acres, and coverage distinctions`,
+          rows[0][start]==='1991-01-01'&&rows.at(-1)[end]===final&&
+          rows.every(row=>row[start]<row[end]&&row[start]>='1991-01-01'&&row[end]<=final)&&
+          cell('1991-01-01','V')==='0.00'&&
+          (scope==='chart'?cell('1991-01-01','P;N')==='282.00':
+            cell('1991-01-01','P')==='41.00'&&cell('1991-01-01','N')==='241.00')&&
+          (!startOnly||(scope==='chart'?cell('1994-01-01','V')===''&&
+            cell('1994-06-01','P;N')==='':
+            cell('1994-06-01','N')===''&&cell('1994-06-01','P')==='101.00')),
+          JSON.stringify({scope,first:rows.slice(0,4),last:rows.slice(-4)}));
+      }
+      $('nonpondedgroup').checked=false;
+      document.querySelectorAll('.cat').forEach(box=>{box.checked=box.value==='P'});
+      renderDetail();
+      const chart=$('chart');
+      chart.focus();
+      chart.dispatchEvent(new KeyboardEvent('keydown',{key:'End',bubbles:true}));
+      const finalDay=startOnly?'1994-09-30':'1992-12-31';
+      const finalRow=chartState.rows.at(-2);
+      check('keyboard reaches the final covered day without extrapolation',
+        chart.dataset.inspectionDate===finalDay&&chartState.rows.at(-1).date===chartEnd&&
+        chartValue(finalRow,chartState.groupsNow[0])===(startOnly?101:81),
+        `${chart.dataset.inspectionDate}/${JSON.stringify([...finalRow.values])}`);
+      await exportChart();
+      const signature=[...new Uint8Array(await downloaded.blob.slice(0,8).arrayBuffer())];
+      check('PNG paints the restricted chart state without the inspection cursor',
+        downloaded.blob.type==='image/png'&&signature.join()==='137,80,78,71,13,10,26,10'&&
+        painted?.hover===null&&painted.state===chartState&&
+        painted.state.rows[0].date==='1991-01-01'&&
+        painted.state.rows.at(-1).date===chartEnd,
+        `${downloaded.name}/${signature}`);
+    }finally{downloadBlob=originalDownload;paintChart=originalPaint}
+  }
+  async function verifySingleYear(){
+    const effective=manifest.export_coverage?.effective;
+    check('manifest distinguishes snapshot history and bounded chart coverage',
+      manifest.start_year===2019&&manifest.last_year===2019&&
+      effective?.chart_start==='2019-01-01'&&
+      effective?.chart_end_exclusive==='2020-01-01'&&
+      manifest.snapshot_coverage?.source_endpoints?.urban?.length===2,
+      JSON.stringify({years:[manifest.start_year,manifest.last_year],effective,
+        snapshotEndpoints:manifest.snapshot_coverage?.source_endpoints?.urban}));
+    $('about-toggle').click();
+    await waitFor(()=>$('about-export-coverage').textContent.includes('2020-01-01'),
+      'restricted About coverage details');
+    check('About distinguishes retained snapshot and exported chart coverage',
+      $('about-map-coverage').textContent==='2019–2019'&&
+      $('about-snapshot-map-coverage').textContent==='2019–2019'&&
+      $('about-export-coverage').textContent===
+        '2019-01-01 through 2019-12-31 (end exclusive 2020-01-01)'&&
+      $('about-snapshot-source-coverage').childElementCount===
+        Object.keys(manifest.snapshot_coverage.source_endpoints).length,
+      `${$('about-snapshot-map-coverage').textContent}/${$('about-export-coverage').textContent}`);
+    const urban=manifest.dates.urban;
+    const firstBoundary=manifest.export_coverage.sources.urban.first_interval_start;
+    const endRecord=manifest.export_coverage.sources.urban.last_included_endpoint;
+    check('original source endpoints and crossing-boundary interval remain identified',
+      urban.join('|')==='2019-04-01|2020-04-01'&&
+      firstBoundary===null&&endRecord==='2020-04-01'&&
+      manifest.export_coverage.restricted===true,
+      JSON.stringify({urban,firstBoundary,endRecord}));
+    const urbanCode=manifest.codes.urban[0];
+    const map=await api(`/api/map?year=2019&mode=element&codes=${encodeURIComponent(urbanCode)}&percent=0`);
+    check('first and last included July map query stays within the selected period',
+      map.values[1]===0&&map.values[2]===20&&
+      map.effective.urban==='2020-04-01'&&manifest.last_year===2019,
+      JSON.stringify(map));
+
+    const element=geometry.find(item=>item.id===1);
+    const center=element.xy.reduce((sum,point)=>[
+      sum[0]+point[0]/element.xy.length,sum[1]+point[1]/element.xy.length
+    ],[0,0]);
+    const mapCanvas=$('map'),mapPoint=screen(center),mapRect=mapCanvas.getBoundingClientRect();
+    mapCanvas.setPointerCapture=()=>{};
+    for(const type of ['pointerdown','pointerup']){
+      mapCanvas.dispatchEvent(new PointerEvent(type,{
+        bubbles:true,pointerId:51,pointerType:'mouse',button:0,
+        clientX:mapRect.left+mapPoint[0],clientY:mapRect.top+mapPoint[1]
+      }));
+    }
+    await waitFor(()=>selectedData&&chartState,'selected element chart');
+    document.querySelectorAll('.cat').forEach(box=>{box.checked=box.value===urbanCode});
+    renderDetail();
+    const dates=chartState.rows.map(row=>row.date);
+    const boundaryValue=chartState.rows.find(row=>row.date==='2019-04-01')?.values.get(urbanCode);
+    const exclusiveValue=chartState.rows.at(-1)?.values.get(urbanCode);
+    check('chart includes a clipped exclusive boundary and no later display dates',
+      dates.join('|')==='2019-01-01|2019-04-01|2020-01-01'&&
+      boundaryValue===0&&exclusiveValue===null,
+      JSON.stringify({dates,boundaryValue,exclusiveValue}));
+
+    const chart=$('chart'),rect=chart.getBoundingClientRect();
+    chart.dispatchEvent(new PointerEvent('pointermove',{
+      bubbles:true,pointerType:'mouse',clientX:rect.left+rect.width*.7,
+      clientY:rect.top+rect.height*.5
+    }));
+    const pointerDate=chart.dataset.inspectionDate;
+    chart.focus();
+    chart.dispatchEvent(new KeyboardEvent('keydown',{key:'End',bubbles:true}));
+    check('pointer and keyboard inspection remain before the exclusive end',
+      pointerDate>='2019-01-01'&&pointerDate<'2020-01-01'&&
+      chart.dataset.inspectionDate==='2019-12-31'&&
+      $('legend').textContent.includes('December 31, 2019'),
+      `${pointerDate}/${chart.dataset.inspectionDate}/${$('legend').textContent}`);
+
+    const info=selectedGeography();
+    const csvRows=parseCsv(makeSeriesCsv(selectedData,chartState.groupsNow,info));
+    const header=csvRows[0],startIndex=header.indexOf('interval_start_inclusive'),
+      endIndex=header.indexOf('interval_end_exclusive');
+    check('CSV interval boundaries never include data beyond the export period',
+      csvRows.slice(1).length===2&&csvRows.slice(1).every(row=>
+        row[startIndex]>='2019-01-01'&&row[endIndex]<='2020-01-01')&&
+      csvRows.at(-1)[endIndex]==='2020-01-01',
+      JSON.stringify(csvRows));
+  }
+  try{
+    await waitFor(()=>manifest&&geometry.length===2,'restricted standalone startup');
+    if(deployment==='restricted-standalone-file')await verifySingleYear();
+    else await verifyMultiyear(deployment==='start-only-standalone-file');
+    check('no uncaught browser errors',window.__browserErrors.length===0,
+      window.__browserErrors.join(' | '));
+    window.__browserTestReport={
+      deployment,imagery:query.get('imagery'),
+      passed:assertions.every(assertion=>assertion.passed),assertions,
+      errors:window.__browserErrors
+    };
+  }catch(error){
+    assertions.push({name:'restricted coverage probe completed',passed:false,
+      actual:error.stack||error.message});
+    window.__browserTestReport={deployment,imagery:query.get('imagery'),passed:false,
+      assertions,errors:window.__browserErrors};
+  }
+  const output=document.createElement('pre');
+  output.id='browser-test-result';
+  output.textContent=JSON.stringify(window.__browserTestReport);
+  document.body.append(output);
+})();
+"""
+
+
 def _instrument_html(html, probe=_BROWSER_PROBE):
     prelude = (
         "<script>window.__browserErrors=[];"
@@ -1730,6 +1973,53 @@ class BrowserVerificationTests(unittest.TestCase):
         cls.directory = Path(cls.temporary.name)
         cls.outputs = cls.directory / "outputs"
         cls.outputs.mkdir()
+        period_snapshot = cls.outputs / "period-snapshot"
+        period_manifest = make_independent_period_snapshot(period_snapshot)
+        period_configuration = {
+            "version": 1,
+            "initial_map_category": "group:irrigated",
+            "groups": [
+                {
+                    "id": "group:irrigated",
+                    "label": "Irrigated fixture",
+                    "members": ["P", "N"],
+                    "color": "#267747",
+                    "chart_toggle": "nonpondedgroup",
+                    "minimum_members": 2,
+                }
+            ],
+        }
+        period_manifest["model_configuration"] = resolve_configuration(
+            period_configuration,
+            [
+                SimpleNamespace(
+                    id=code,
+                    source=source,
+                    label=period_manifest["labels"][code],
+                    acreage_column=column,
+                    code=code,
+                    legacy_alias=None,
+                )
+                for source, codes in period_manifest["codes"].items()
+                for column, code in enumerate(codes, start=1)
+            ],
+        )
+        (period_snapshot / "manifest.json").write_text(
+            json.dumps(period_manifest), encoding="utf-8"
+        )
+        with closing(sqlite3.connect(period_snapshot / "landuse.sqlite")) as connection, connection:
+            connection.execute(
+                "UPDATE areas SET vals=? WHERE source='native' AND effective='1991-12-01'",
+                (struct.pack("<f", 0),),
+            )
+        for deployment, end in (("bounded-multiyear", 1992), ("start-only", None)):
+            export_landuse_standalone.export(
+                period_snapshot,
+                ROOT / "c2vsim_landuse_explorer_expanded.py",
+                cls.outputs / f"{deployment}.html",
+                export_start_year=1991,
+                export_end_year=end,
+            )
         unconfigured = cls.outputs / "unconfigured"
         unconfigured.mkdir()
         cls.unconfigured_snapshot = unconfigured / "snapshot"
@@ -1843,6 +2133,33 @@ class BrowserVerificationTests(unittest.TestCase):
             if result.returncode:
                 raise AssertionError(
                     f"Standalone {imagery} export failed:\n{result.stdout}\n{result.stderr}"
+                )
+            restricted = cls.outputs / imagery / "restricted.html"
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-S",
+                    "-B",
+                    str(ROOT / "export_landuse_standalone.py"),
+                    "--data",
+                    str(snapshot),
+                    "--viewer",
+                    str(ROOT / script),
+                    "--html",
+                    str(restricted),
+                    "--export-start-year",
+                    "2019",
+                    "--export-end-year",
+                    "2019",
+                ],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
+            if result.returncode:
+                raise AssertionError(
+                    f"Restricted standalone {imagery} export failed:\n"
+                    f"{result.stdout}\n{result.stderr}"
                 )
             static = cls.outputs / imagery / "static"
             result = subprocess.run(
@@ -2021,6 +2338,52 @@ class BrowserVerificationTests(unittest.TestCase):
         self.assertFalse(
             failures,
             "Direct-file standalone browser regressions:\n" + json.dumps(failures, indent=2),
+        )
+
+    def test_restricted_standalone_coverage_in_actual_browsers(self):
+        failures = []
+        for name, executable in self.browsers:
+            for imagery in self.modes:
+                standalone = self.outputs / imagery / "restricted.html"
+                browser_file = self.outputs / imagery / "restricted-browser-test.html"
+                browser_file.write_text(
+                    _instrument_html(
+                        standalone.read_text(encoding="utf-8"),
+                        _RESTRICTED_COVERAGE_PROBE,
+                    ),
+                    encoding="utf-8",
+                )
+                report = self._run_page(
+                    name,
+                    executable,
+                    browser_file.resolve().as_uri(),
+                    "restricted-standalone-file",
+                    imagery,
+                )
+                if not report["passed"]:
+                    failures.append(report)
+            for case in ("bounded-multiyear", "start-only"):
+                standalone = self.outputs / f"{case}.html"
+                browser_file = self.outputs / f"{case}-browser-test.html"
+                browser_file.write_text(
+                    _instrument_html(
+                        standalone.read_text(encoding="utf-8"), _RESTRICTED_COVERAGE_PROBE
+                    ),
+                    encoding="utf-8",
+                )
+                report = self._run_page(
+                    name,
+                    executable,
+                    browser_file.resolve().as_uri(),
+                    f"{case}-standalone-file",
+                    "current",
+                )
+                if not report["passed"]:
+                    failures.append(report)
+        self.assertFalse(
+            failures,
+            "Restricted standalone coverage browser regressions:\n"
+            + json.dumps(failures, indent=2),
         )
 
     def test_representative_responsive_layouts(self):

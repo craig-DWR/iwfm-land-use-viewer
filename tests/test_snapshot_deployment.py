@@ -76,6 +76,88 @@ def make_snapshot(directory):
     return manifest
 
 
+def make_independent_period_snapshot(directory):
+    """Write four source schedules with distinct interval boundaries and values."""
+    directory.mkdir()
+    dates = {
+        "ponded": [
+            "1989-10-01",
+            "1990-10-01",
+            "1991-10-01",
+            "1992-10-01",
+            "1993-10-01",
+            "1994-10-01",
+        ],
+        "nonponded": [
+            "1989-10-01",
+            "1990-04-01",
+            "1991-09-01",
+            "1992-06-30",
+            "1992-12-15",
+            "1993-06-01",
+            "1994-06-01",
+        ],
+        "native": [
+            "1989-10-01",
+            "1990-01-01",
+            "1991-12-01",
+            "1992-05-01",
+            "1993-01-01",
+            "1994-01-01",
+        ],
+        "urban": [
+            "1989-10-01",
+            "1990-07-01",
+            "1991-11-01",
+            "1992-02-01",
+            "1993-02-01",
+            "1994-02-01",
+        ],
+    }
+    codes = {
+        "ponded": ["P"],
+        "nonponded": ["N"],
+        "native": ["V"],
+        "urban": ["U"],
+    }
+    manifest = {
+        "start_year": 1990,
+        "last_year": 1993,
+        "coverage_end": "1994-01-01",
+        "count": 2,
+        "utm_zone": 10,
+        "map_crs": "EPSG:3857",
+        "subbasins": {"7": "Synthetic zone"},
+        "input_reader": {"coverage_start": "1989-10-01T00:00:00"},
+        "dates": dates,
+        "codes": codes,
+        "labels": {"P": "Ponded", "N": "Nonponded", "V": "Native", "U": "Urban"},
+    }
+    (directory / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    with closing(sqlite3.connect(directory / "landuse.sqlite")) as connection:
+        connection.executescript(
+            "CREATE TABLE elements(id INTEGER PRIMARY KEY, region INTEGER, subbasin INTEGER, acres REAL, xy TEXT);"
+            "CREATE TABLE areas(source TEXT, effective TEXT, element INTEGER, vals BLOB, PRIMARY KEY(source,effective,element)) WITHOUT ROWID;"
+        )
+        connection.executemany(
+            "INSERT INTO elements VALUES (?,?,?,?,?)",
+            [
+                (1, 1, 7, 10.0, "[[0,0],[1,0],[0,1]]"),
+                (2, 1, 7, 20.0, "[[1,0],[2,0],[1,1]]"),
+            ],
+        )
+        for source_index, (source, endpoints) in enumerate(dates.items()):
+            for endpoint_index, effective in enumerate(endpoints):
+                for element_id in (1, 2):
+                    value = float(source_index * 100 + endpoint_index * 10 + element_id - 1)
+                    connection.execute(
+                        "INSERT INTO areas VALUES (?,?,?,?)",
+                        (source, effective, element_id, struct.pack("<f", value)),
+                    )
+        connection.commit()
+    return manifest
+
+
 def unpack_json_gzip(path):
     return json.loads(gzip.decompress(path.read_bytes()))
 
@@ -365,6 +447,119 @@ class SnapshotDeploymentTests(unittest.TestCase):
                 self.assertIn("--colors-header-background:#102030", standalone_html)
                 self.assertEqual((self.snapshot / "landuse.sqlite").read_bytes(), original_database)
                 self.assertEqual((self.snapshot / "manifest.json").read_bytes(), original_manifest)
+
+    def test_restricted_standalone_export_preserves_original_intervals_and_float32_payloads(self):
+        snapshot = self.directory / "comprehensive-snapshot"
+        source_manifest = make_independent_period_snapshot(snapshot)
+        database_path = snapshot / "landuse.sqlite"
+        manifest_path = snapshot / "manifest.json"
+        original_database = database_path.read_bytes()
+        original_manifest = manifest_path.read_bytes()
+        output = self.directory / "bounded.html"
+
+        result = self.run_standard_library(
+            ROOT / "export_landuse_standalone.py",
+            "--data",
+            snapshot,
+            "--viewer",
+            ROOT / ENTRY_POINTS[0],
+            "--html",
+            output,
+            "--export-start-year",
+            "1991",
+            "--export-end-year",
+            "1992",
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        html = output.read_text(encoding="utf-8")
+        embedded_manifest = json.loads(
+            re.search(
+                r'<script id="data-manifest" type="application/json">(.*?)</script>',
+                html,
+                re.S,
+            ).group(1)
+        )
+        self.assertEqual(
+            embedded_manifest["snapshot_coverage"]["source_endpoints"],
+            source_manifest["dates"],
+        )
+        self.assertEqual(
+            embedded_manifest["export_coverage"]["effective"]["chart_end_exclusive"],
+            "1993-01-01",
+        )
+        self.assertEqual(
+            (embedded_manifest["start_year"], embedded_manifest["last_year"]), (1991, 1992)
+        )
+        self.assertEqual(
+            embedded_manifest["dates"]["ponded"],
+            ["1991-10-01", "1992-10-01", "1993-10-01"],
+        )
+        self.assertEqual(
+            embedded_manifest["dates"]["nonponded"],
+            ["1991-09-01", "1992-06-30", "1992-12-15", "1993-06-01"],
+        )
+
+        with closing(sqlite3.connect(database_path)) as connection:
+            for source, selected_dates in embedded_manifest["dates"].items():
+                values_block = re.search(
+                    rf'<script id="data-{source}-values" type="application/octet-stream">'
+                    r"(.*?)</script>",
+                    html,
+                    re.S,
+                ).group(1)
+                indices_block = re.search(
+                    rf'<script id="data-{source}-indices" type="application/octet-stream">'
+                    r"(.*?)</script>",
+                    html,
+                    re.S,
+                ).group(1)
+                dictionary_bytes = gzip.decompress(base64.b64decode(values_block))
+                vector_dictionary = struct.unpack(
+                    "<" + "f" * (len(dictionary_bytes) // 4), dictionary_bytes
+                )
+                index_bytes = gzip.decompress(base64.b64decode(indices_block))
+                indices = struct.unpack("<" + "I" * (len(index_bytes) // 4), index_bytes)
+                decoded = [vector_dictionary[index] for index in indices]
+                expected = []
+                for endpoint in selected_dates:
+                    expected.extend(
+                        struct.unpack("<f", row[0])[0]
+                        for row in connection.execute(
+                            "SELECT vals FROM areas WHERE source=? AND effective=? ORDER BY element",
+                            (source, endpoint),
+                        )
+                    )
+                with self.subTest(source=source):
+                    self.assertEqual(decoded, expected)
+                    self.assertEqual(
+                        len(indices),
+                        len(selected_dates) * source_manifest["count"],
+                    )
+
+        self.assertEqual(database_path.read_bytes(), original_database)
+        self.assertEqual(manifest_path.read_bytes(), original_manifest)
+
+    def test_restricted_export_rejects_reversed_period_before_creating_output(self):
+        output = self.directory / "invalid-period.html"
+
+        result = self.run_standard_library(
+            ROOT / "export_landuse_standalone.py",
+            "--data",
+            self.snapshot,
+            "--viewer",
+            ROOT / ENTRY_POINTS[0],
+            "--html",
+            output,
+            "--export-start-year",
+            "1992",
+            "--export-end-year",
+            "1991",
+        )
+
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("Export start year 1992 is after end year 1991", result.stderr)
+        self.assertFalse(output.exists())
 
     def test_static_export_readme_uses_portable_server_instructions(self):
         for script, imagery in (

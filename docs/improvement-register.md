@@ -982,13 +982,27 @@ adopting any of these conventions.
   independently configurable narrower standalone export periods. Complete
   the dedicated configuration and portable-provenance architecture
   assessment before consequential implementation.
-- **Snapshot and export periods (owner direction, December 7, 2026):**
-  Evaluate separating the SQLite snapshot coverage period from the standalone
-  HTML export period. The intended workflow is to build a comprehensive
-  historical database once, then generate smaller standalone viewers for
-  user-selected subsets of its available period, such as 2000 onward.
-  Preserve full snapshot coverage when no narrower export period is
-  specified. This is not part of LU-09 reader retirement.
+- **Snapshot and export periods (owner direction, December 7, 2026; L4.4a
+  implementation pending independent review):** The optional
+  `standalone_export_period` project setting and standalone exporter year
+  arguments select complete calendar years from a previously built SQLite
+  snapshot without rebuilding IWFM inputs or changing stored values or
+  original source endpoints. Unbounded standalone exports retain every source
+  interval; bounded exports record snapshot and viewer coverage separately,
+  retain the source interval active at the selected start and the interval
+  needed through the inclusive end year, and clip chart/download dates at
+  January 1 after that year. Validation is per source: an end year is rejected
+  unless each source covers December 31. The accepted operational snapshot
+  therefore cannot support a complete 2024 export; 2015–2023 is a valid
+  narrower demonstration. `serve` and static export remain full-snapshot
+  deployments. Later standalone exports may reuse the snapshot without
+  original IWFM inputs. This is not part of LU-09 reader retirement.
+- **Remaining L4.4b provenance work:** Period selection does not establish
+  portable build provenance. Record software and build-revision identification
+  under LU-13 and the applicable provenance design; retain the previously
+  specified configuration, input, template, dependency, validation, and
+  generated-artifact records and safe-distribution review. L4.4b has not
+  started.
 - **Configuration defaults (owner direction, December 7, 2026):** In
   coordination with LU-03, evaluate explicit ZoneBudget file selection and
   consequential model-specific defaults. Do not apply C2VSimFG-specific
@@ -1281,6 +1295,13 @@ adopting any of these conventions.
   and portable filenames. Viewer Interface Standard v1.0 remains unchanged.
   A coordinated candidate v1.1 may be prepared during integrated acceptance,
   subject to review and approval.
+- **V10 — Dynamic geographic boundary legend (owner preference, December 11,
+  2026; assigned to L4.4c):** During integrated review, show compact legend
+  entries for enabled and available geographic boundary layers, using their
+  configured styling and geographic terminology. Omit zone-boundary entries
+  when the model has no zone assignments. Consider the same convention for
+  the diversion viewer and a future Interface Standard v1.1. This requirement
+  is recorded only; it is not implemented by L4.4a.
 
 ### LU-13 — Release, licensing, technical documentation, and maintenance practices
 
@@ -1324,7 +1345,9 @@ adopting any of these conventions.
 The proposed sequence is L4.1 browser verification and safe-rendering
 foundation; L4.2 configuration and shared visual foundation; L4.3 maps,
 geographic controls, and chart presentation; and L4.4 export capabilities and
-integrated interface acceptance. L4.3 is accepted; L4.4 is not started.
+integrated interface acceptance. L4.3 is accepted. L4.4a implements
+standalone calendar-year coverage selection and awaits independent review;
+L4.4b provenance work has not started. V10 is assigned to L4.4c.
 LU-03 remains closed. LU-06, LU-11, LU-12, and LU-13 remain open for external
 user acceptance, JavaScript maintainability, export work, portable
 provenance and independent export periods, integrated verification, and

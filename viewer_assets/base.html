@@ -172,18 +172,23 @@ async function updateMap(){let m=$('metric').value, codes=groups[m]||[m], yr=$('
 function clearSelection(){selected=null;selectedIds.clear();selectedEdges=[];selectedData=null;selectionRequest++;$('element').textContent=(mode()==='element'?'Select an ':'Select a ')+selectionLabel();$('selectiontools').hidden=true;$('selectedids').textContent='';$('goto').value='';$('periods').textContent='';$('values').innerHTML='';$('legend').innerHTML='';chartState=null;refreshSelectionContext();syncExportButtons();$('exportstatus').textContent='';$('charttip').textContent='Hover over the chart to inspect values.';let c=$('chart');c.getContext('2d').clearRect(0,0,c.width,c.height);draw()}
 async function loadSelection(){let ids=[...selectedIds].sort((a,b)=>a-b),elementMode=mode()==='element',id=selected,request=++selectionRequest;syncExportButtons(true);$('exportstatus').textContent='';if(elementMode&&!ids.length||!elementMode&&id===null){clearSelection();return}let path=elementMode?(ids.length===1?'/api/element/'+ids[0]:'/api/elements?ids='+ids.join(',')):'/api/'+(mode()==='subbasin'?'subbasin':'region')+'/'+id;path+=(path.includes('?')?'&':'?')+'year='+$('year').value;let d=await api(path);if(request!==selectionRequest)return;d.selectionMode=elementMode?'element':mode();d.selectionKey=id;d.selectionIds=ids;selectedData=d;if(elementMode){$('element').textContent=ids.length===1?'Element '+ids[0]+' · '+d.region+' · '+d.acres.toFixed(1)+' acres':ids.length+' selected elements · '+d.acres.toFixed(1)+' acres';$('selectiontools').hidden=false;$('selectedids').textContent=ids.length===1?'Element '+ids[0]:ids.length+' elements: '+ids.slice(0,16).join(', ')+(ids.length>16?' …':'');$('goto').value=ids.length===1?String(ids[0]):''}else{$('element').textContent=(mode()==='subbasin'?'Subbasin '+d.name:'Subregion '+id)+' · '+d.count+' elements · '+d.acres.toFixed(1)+' acres';$('selectiontools').hidden=true;$('goto').value=mode()==='subbasin'?d.name:id}renderDetail();refreshSelectionContext();draw()}
 async function select(id,append=false){if(mode()==='element'){if(append){if(selectedIds.has(id))selectedIds.delete(id);else if(selectedIds.size<500)selectedIds.add(id);else{alert('Select at most 500 elements.');return}}else{selectedIds.clear();selectedIds.add(id)}selected=null;selectedEdges=[]}else{selected=id;selectedIds.clear();selectedEdges=makeSelectionEdges(id)}draw();await loadSelection()}
-function recordForDay(records,t){return records.find(r=>r.effective>t)}
+function chartEffective(record){return record.chart_effective||record.effective}
+function recordForDay(records,t){return records.find(record=>chartEffective(record)>t)}
 function chartSeriesKey(g){return g.id||g.codes.join(',')}
 function chartValue(row,g){return row.values.get(chartSeriesKey(g))}
 function chartRows(data,groupsNow){
-  let start=`${manifest.start_year}-01-01`,sources=[...new Set(groupsNow.flatMap(g=>g.codes.map(c=>Object.keys(manifest.codes).find(s=>manifest.codes[s].includes(c)))))];
-  let end=sources.length?sources.map(s=>data.series[s].at(-1).effective).sort().at(-1):manifest.coverage_end;
-  let dates=[start,...sources.flatMap(s=>data.series[s].map(r=>r.effective)).filter(t=>t>start&&t<=end)];
+  let coverage=manifest.export_coverage?.effective,
+    start=coverage?.chart_start||`${manifest.start_year}-01-01`,
+    sources=[...new Set(groupsNow.flatMap(g=>g.codes.map(c=>Object.keys(manifest.codes).find(s=>manifest.codes[s].includes(c)))))],
+    endExclusive=coverage?.chart_end_exclusive,
+    end=endExclusive||(sources.length?sources.map(s=>chartEffective(data.series[s].at(-1))).sort().at(-1):manifest.coverage_end),
+    dates=[start,...sources.flatMap(s=>data.series[s].map(chartEffective)).filter(t=>t>start&&(endExclusive?t<endExclusive:t<=end))];
+  if(endExclusive)dates.push(endExclusive);
   return [...new Set(dates)].sort().map(t=>{let row={date:t,values:new Map()};for(const g of groupsNow){let total=0;for(const c of g.codes){let source=Object.keys(manifest.codes).find(s=>manifest.codes[s].includes(c)),rec=recordForDay(data.series[source],t);if(!rec){total=null;break}total+=rec.values[manifest.codes[source].indexOf(c)]}row.values.set(chartSeriesKey(g),total)}return row});
 }
 function displayDate(t){return new Date(t+'T00:00:00Z').toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric',timeZone:'UTC'})}
 function renderDetail(){if(!selectedData)return;let d=selectedData,yr=+$('year').value;
-  let periods=Object.entries(d.periods).map(([s,p])=>`${s}: ${p.start?'from '+p.start:'before the first endpoint'} through ${p.raw}`).join('<br>');
+  let periods=Object.entries(d.periods).map(([s,p])=>`${s}: ${p.start?'from '+p.start:p.opening_endpoint_retained===false?'preceding source endpoint not retained':'before the first endpoint'} through ${p.raw}`).join('<br>');
   $('periods').innerHTML=`<b>Input intervals covering July 1, ${yr}</b><br>${periods}`;$('valuedate').textContent=`Areas on July 1, ${yr}`;
   let codes=active(),groupsNow=grouped(codes),rows=chartRows(d,groupsNow),t=`${yr}-07-01`,now=new Map();
   for(const g of groupsNow){let total=0;for(const c of g.codes){let s=Object.keys(manifest.codes).find(k=>manifest.codes[k].includes(c)),rec=recordForDay(d.series[s],t);if(!rec){total=null;break}total+=rec.values[manifest.codes[s].indexOf(c)]}now.set(chartSeriesKey(g),total)}

@@ -17,6 +17,7 @@ from pathlib import Path
 
 from viewer_metadata import load_dataset_configuration, validate_dataset_configuration
 from viewer_presentation import resolve_viewer_presentation
+from viewer_coverage import prepare_export_manifest
 
 API = r"""
 const embeddedCache=new Map();let embeddedGeometry,embeddedIndex,embeddedAreas;
@@ -38,7 +39,9 @@ function embeddedPeriods(year){
   for(const [source,dates] of Object.entries(manifest.dates)){
     const effective=dates.find(d=>d>day);if(!effective)throw Error('No input coverage for '+source);
     const i=dates.indexOf(effective),raw=new Date(Date.parse(effective+'T00:00:00Z')-86400000).toISOString().slice(0,10)+' 24:00';
-    result[source]={effective,raw,start:i?dates[i-1]:null};
+    const coverage=manifest.export_coverage?.sources?.[source];
+    result[source]={effective,raw,start:i?dates[i-1]:(coverage?.first_interval_start||null),
+      opening_endpoint_retained:!manifest.export_coverage?.restricted||i>0||!!coverage?.first_interval_start};
   }return result;
 }
 async function embeddedDetail(ids,year){
@@ -48,7 +51,12 @@ async function embeddedDetail(ids,year){
     series[source]=d.dates.map((effective,t)=>{
       const values=new Array(n).fill(0);
       for(const id of ids){const offset=d.indices[t*N+embeddedIndex.get(id)]*n;for(let k=0;k<n;k++)values[k]+=d.values[offset+k]}
-      return {effective,values};
+      const coverage=manifest.export_coverage?.sources?.[source];
+      const record={effective,values};
+      if(coverage?.chart_end_exclusive&&effective===coverage.last_included_endpoint){
+        record.chart_effective=coverage.chart_end_exclusive;
+      }
+      return record;
     });
   }
   return {ids,acres:ids.reduce((sum,id)=>sum+embeddedAreas.element.get(id).acres,0),count:ids.length,series,periods};
@@ -100,8 +108,10 @@ def encode(data: bytes) -> str:
     return base64.b64encode(gzip.compress(data, compresslevel=9, mtime=0)).decode("ascii")
 
 
-def embedded_snapshot_blocks(connection: sqlite3.Connection, manifest: dict) -> list[str]:
-    """Encode geometry and every stored source interval as HTML script blocks."""
+def embedded_snapshot_blocks(
+    connection: sqlite3.Connection, manifest: dict, snapshot_dates: dict | None = None
+) -> list[str]:
+    """Encode geometry and selected source intervals as HTML script blocks."""
     elements = connection.execute(
         "SELECT id,region,subbasin,acres,xy FROM elements ORDER BY id"
     ).fetchall()
@@ -126,6 +136,7 @@ def embedded_snapshot_blocks(connection: sqlite3.Connection, manifest: dict) -> 
     add("geometry", json.dumps(geometry, separators=(",", ":")).encode())
     # Each source keeps its own endpoints; dictionary reuse changes storage, not coverage.
     for source, codes in manifest["codes"].items():
+        original_dates = (snapshot_dates or manifest["dates"])[source]
         dates = [
             row[0]
             for row in connection.execute(
@@ -133,16 +144,18 @@ def embedded_snapshot_blocks(connection: sqlite3.Connection, manifest: dict) -> 
                 (source,),
             )
         ]
-        if dates != manifest["dates"][source]:
+        if dates != original_dates:
             raise ValueError("Manifest/database dates disagree: " + source)
-        date_indices = {endpoint: t for t, endpoint in enumerate(dates)}
-        indices = array.array("I", [0]) * (element_count * len(dates))
+        selected_dates = manifest["dates"][source]
+        date_indices = {endpoint: t for t, endpoint in enumerate(selected_dates)}
+        indices = array.array("I", [0]) * (element_count * len(selected_dates))
         dictionary = {}
         values = bytearray()
         seen = 0
         for endpoint, element_id, blob in connection.execute(
-            "SELECT effective,element,vals FROM areas WHERE source=? ORDER BY effective,element",
-            (source,),
+            "SELECT effective,element,vals FROM areas "
+            "WHERE source=? AND effective>=? AND effective<=? ORDER BY effective,element",
+            (source, selected_dates[0], selected_dates[-1]),
         ):
             if len(blob) != 4 * len(codes):
                 raise ValueError("Unexpected value size")
@@ -203,14 +216,18 @@ def export(
     *,
     dataset_config: Path | None = None,
     design_tokens: Path | None = None,
+    export_start_year: int | None = None,
+    export_end_year: int | None = None,
 ) -> None:
     """Write one self-contained HTML viewer from an existing snapshot.
 
     ``data`` is the snapshot directory, ``viewer`` the entry-point script whose
     imagery template (``HTML``) and ``reconcile_dates`` are used, and ``html``
-    the output file. Every stored interval of every source is embedded, not
-    only the July 1 map query dates, so charts keep each source's independent
-    endpoints. For each source, every distinct float32 acreage vector is stored
+    the output file. Without bounds, every stored interval is embedded. With
+    bounds, source records are selected from the interval active on January 1
+    through the interval active on December 31 of the inclusive end year.
+    Original IWFM endpoints and float32 acreage vectors are preserved.
+    For each source, every distinct float32 acreage vector is stored
     once in a dictionary block (``<source>-values``), and a little-endian
     uint32 index block (``<source>-indices``) gives each endpoint and element
     its dictionary position (endpoint-major, elements in ID order). Blocks are
@@ -221,7 +238,8 @@ def export(
     spec = importlib.util.spec_from_file_location("viewer_template", viewer)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    manifest = module.reconcile_dates(json.loads((data / "manifest.json").read_text()))
+    snapshot_manifest = module.reconcile_dates(json.loads((data / "manifest.json").read_text()))
+    manifest = prepare_export_manifest(snapshot_manifest, export_start_year, export_end_year)
     if dataset_config is not None:
         manifest["dataset"] = load_dataset_configuration(dataset_config)
     elif manifest.get("dataset") is not None:
@@ -231,7 +249,9 @@ def export(
     with closing(
         sqlite3.connect(f"file:{(data / 'landuse.sqlite').resolve()}?mode=ro", uri=True)
     ) as connection:
-        blocks = embedded_snapshot_blocks(connection, manifest)
+        blocks = embedded_snapshot_blocks(
+            connection, manifest, snapshot_dates=snapshot_manifest["dates"]
+        )
     renderer = getattr(module, "render_viewer", None)
     if callable(renderer) and hasattr(module, "IMAGERY_MODE"):
         template = renderer(
@@ -254,11 +274,18 @@ if __name__ == "__main__":
     parser.add_argument("--html", type=Path, required=True)
     parser.add_argument("--dataset-config", type=Path)
     parser.add_argument("--design-tokens", type=Path)
+    parser.add_argument("--export-start-year", type=int)
+    parser.add_argument("--export-end-year", type=int)
     arguments = parser.parse_args()
-    export(
-        arguments.data,
-        arguments.viewer,
-        arguments.html,
-        dataset_config=arguments.dataset_config,
-        design_tokens=arguments.design_tokens,
-    )
+    try:
+        export(
+            arguments.data,
+            arguments.viewer,
+            arguments.html,
+            dataset_config=arguments.dataset_config,
+            design_tokens=arguments.design_tokens,
+            export_start_year=arguments.export_start_year,
+            export_end_year=arguments.export_end_year,
+        )
+    except ValueError as error:
+        parser.error(str(error))

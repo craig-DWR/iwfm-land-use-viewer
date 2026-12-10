@@ -40,6 +40,36 @@
     }
   }
 
+  function showSnapshotSourceCoverage(sourceEndpoints) {
+    const list = document.getElementById("about-snapshot-source-coverage");
+    if (!list) throw new Error("The shared viewer template is missing snapshot coverage details");
+    list.replaceChildren();
+    for (const [source, endpoints] of Object.entries(sourceEndpoints || {})) {
+      const item = document.createElement("li");
+      item.textContent = endpoints.length
+        ? `${source}: ${endpoints[0]} through ${endpoints.at(-1)} (${endpoints.length} endpoints)`
+        : `${source}: no normalized endpoints recorded`;
+      list.append(item);
+    }
+    if (!list.childElementCount) {
+      const item = document.createElement("li");
+      item.textContent = "No separate snapshot endpoint metadata; see the source list above";
+      list.append(item);
+    }
+  }
+
+  function exportCoverageLabel(coverage, manifest) {
+    const start =
+      coverage?.effective?.chart_start || `${manifest.start_year}-01-01`;
+    const end = coverage?.effective?.chart_end_exclusive;
+    if (!coverage?.effective) return `From ${start}; all retained source intervals`;
+    if (!end) return `From ${start}; independent source tails retained`;
+    const lastIncluded = new Date(Date.parse(`${end}T00:00:00Z`) - 86400000)
+      .toISOString()
+      .slice(0, 10);
+    return `${start} through ${lastIncluded} (end exclusive ${end})`;
+  }
+
   async function loadAboutDetails() {
     if (loaded || loading) return;
     loading = true;
@@ -83,6 +113,18 @@
           ? `${manifest.start_year}–${manifest.last_year}`
           : null
       );
+      const snapshotCoverage = manifest.snapshot_coverage || {};
+      const snapshotMapYears = snapshotCoverage.map_display_years;
+      setText(
+        "about-snapshot-map-coverage",
+        snapshotMapYears && Number.isInteger(snapshotMapYears.start_year)
+          ? `${snapshotMapYears.start_year}–${snapshotMapYears.end_year}`
+          : `${manifest.start_year}–${manifest.last_year}`
+      );
+      setText(
+        "about-export-coverage",
+        exportCoverageLabel(manifest.export_coverage, manifest)
+      );
       const reader = manifest.input_reader || {};
       setText(
         "about-reader",
@@ -109,6 +151,7 @@
           : null
       );
       showSourceCoverage(manifest.dates);
+      showSnapshotSourceCoverage(snapshotCoverage.source_endpoints);
       loaded = true;
     } catch (loadError) {
       setHeaderText("dataset-summary", "Dataset details unavailable");
