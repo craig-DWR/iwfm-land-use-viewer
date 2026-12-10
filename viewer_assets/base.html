@@ -20,16 +20,61 @@ function seriesColor(g){
   const code=g.codes[0],index=Object.values(manifest.codes).flat().indexOf(code);
   return categoryColors[Math.max(0,index)%categoryColors.length];
 }
+// Selection membership comes from the element geometry assignments that the
+// backend uses to aggregate the selected history; the reported element count
+// or ID list is checked so exports never describe a different element set.
+function selectedMembers(d){
+  const m=d.selectionMode,ids=new Set(d.selectionIds||[]);
+  const members=geometry.filter(g=>m==='element'?ids.has(g.id):m==='region'?g.region===d.selectionKey:g.subbasin===d.selectionKey)
+    .sort((a,b)=>a.id-b.id);
+  const expected=Array.isArray(d.ids)?d.ids.length:d.count;
+  const error=Number.isInteger(expected)&&expected!==members.length
+    ?`Selection membership mismatch: ${members.length} mapped elements, ${expected} reported`:null;
+  return {members,error};
+}
 function selectedGeography(){
   if(!selectedData)return null;
-  const d=selectedData,m=d.selectionMode,ids=new Set(d.selectionIds||[]);
-  const members=geometry.filter(g=>m==='element'?ids.has(g.id):m==='region'?g.region===d.selectionKey:g.subbasin===d.selectionKey);
+  const d=selectedData,m=d.selectionMode;
+  const {members,error:membershipError}=selectedMembers(d);
   const regions=[...new Set(members.map(g=>g.region))].sort((a,b)=>a-b);
-  const basins=[...new Set(members.map(g=>g.subbasin))].sort((a,b)=>a-b);
+  const basins=[...new Set(members.map(g=>g.subbasin).filter(id=>id!==null&&id!==undefined))].sort((a,b)=>a-b);
   const names=basins.map(id=>manifest.subbasins?.[id]||'Unassigned');
-  const elementIds=members.map(g=>g.id).sort((a,b)=>a-b);
+  const elementIds=members.map(g=>g.id);
   const title=m==='region'?'Subregion '+d.selectionKey:m==='subbasin'?'Subbasin '+(manifest.subbasins[d.selectionKey]||d.selectionKey):elementIds.length===1?'Element '+elementIds[0]:elementIds.length+' selected elements';
-  return {type:m==='element'&&elementIds.length>1?'elements':m,title,regions,names,elementIds,acres:d.acres};
+  const type=m==='element'&&elementIds.length>1?'elements':m;
+  const identityKey=type==='element'?elementIds[0]:d.selectionKey;
+  return {type,title,selectionId:d.selectionKey,regions,names,basinIds:basins,elementIds,members,acres:d.acres,
+    membershipError,identity:selectionIdentity(type,identityKey,elementIds)};
+}
+function exportableGeography(){
+  const info=selectedGeography();
+  if(!info)throw Error('Select a map feature before exporting');
+  if(info.membershipError)throw Error(info.membershipError);
+  return info;
+}
+// 64-bit FNV-1a over UTF-8 bytes. It is a compact, deterministic label for
+// matching the two CSV exports, not a cryptographic or collision-proof
+// identity; the Element IDs CSV is the authoritative membership record.
+function fnv1a64(text){
+  let hash=0xcbf29ce484222325n;
+  for(const byte of new TextEncoder().encode(text)){
+    hash^=BigInt(byte);
+    hash=(hash*0x100000001b3n)&0xffffffffffffffffn;
+  }
+  return hash.toString(16).padStart(16,'0');
+}
+function exportSelectionType(type){return type==='region'?'subregion':type}
+// Independent of selection order, chart date and category scope. Multi-element
+// selections omit the first-clicked key so only their membership matters.
+function selectionIdentity(type,key,elementIds){
+  const ids=[...new Set(elementIds)].sort((a,b)=>a-b);
+  const selectionType=exportSelectionType(type);
+  const scope=type==='elements'?'elements':`${selectionType}:${key}`;
+  const hash=fnv1a64([
+    'iwfm-landuse-selection-v1',manifest.dataset?.dataset_id||'',selectionType,
+    type==='elements'?'':String(key),ids.join(',')
+  ].join('\n'));
+  return {text:`${scope}|elements:${ids.length}|fnv1a64:${hash}`,hash,count:ids.length};
 }
 function refreshSelectionContext(){
   const info=selectedGeography();$('selectioncontext').hidden=!info;
@@ -64,57 +109,753 @@ function initSubbasinReference(){
 }
 function syncExportButtons(busy=false){
   const selected=!!selectedData;
-  $('exportcsv').disabled=busy||!selected||($('exportscope').value==='chart'&&!chartState?.groupsNow.length);
-  $('exportpng').disabled=busy||!selected||!chartState?.groupsNow.length;
+  const hasChartSeries=!!chartState?.groupsNow.length;
+  const hasCategories=Object.values(manifest?.codes||{}).some(codes=>codes.length);
+  $('exportcsv').disabled=busy||!selected;
+  $('export-chart-csv').disabled=busy||!selected||!hasChartSeries;
+  $('export-all-csv').disabled=busy||!selected||!hasCategories;
+  $('exportelements').disabled=busy||!selected;
+  $('exportpng').disabled=busy||!selected||!hasChartSeries;
 }
-function csvCell(value){let text=value===null||value===undefined?'':String(value);return '"'+text.replace(/"/g,'""')+'"'}
-function csvNumber(value,digits){return value===null||value===undefined||!Number.isFinite(value)?'':value.toFixed(digits)}
-function makeSeriesCsv(data,series,info){
-  const rows=chartRows(data,series),out=[['selection_type','selection_name','element_ids','subregion_ids','subbasin_names','selected_area_acres','category','category_codes','interval_start_inclusive','interval_end_exclusive','acres','percent_of_selected_area']];
-  for(let i=0;i<rows.length-1;i++)for(const g of series){
-    const value=chartValue(rows[i],g);out.push([info.type,info.title,['element','elements'].includes(info.type)?info.elementIds.join(';'):'',info.regions.join(';'),info.names.join(';'),csvNumber(info.acres,2),g.name,g.codes.join(';'),rows[i].date,rows[i+1].date,csvNumber(value,2),csvNumber(value===null||!info.acres?null:100*value/info.acres,1)]);
+const CSV_COLUMNS=[
+  'interval_start_inclusive','interval_end_exclusive','category_name','series_identity',
+  'category_codes','acres','percent_of_selected_area_percent','coverage_status',
+  'selection_type','selection_name','selection_identity','selected_element_count',
+  'subregion_ids','zone_ids','zone_names',
+  'selected_area_acres','source_interval_details_json','model_name','dataset_id',
+  'declared_dataset_version','declared_dataset_status','dataset_status_note',
+  'dataset_declaration_schema_version','viewer_chart_start_inclusive',
+  'viewer_chart_end_exclusive','common_map_coverage_end_exclusive',
+  'map_display_year_start','map_display_year_end','exported_period_start_inclusive',
+  'exported_period_end_exclusive','export_scope','project_configuration_schema_version',
+  'model_presentation_schema_version','input_reader_name','input_reader_version',
+  'viewer_software_name','viewer_software_version','viewer_build_revision',
+  'interface_standard_version','design_token_schema_version','design_token_asset',
+  'exported_at_utc'
+];
+const CSV_TEXT_COLUMNS=new Set([
+  'category_name','series_identity','category_codes','selection_type','selection_name',
+  'selection_identity',
+  'zone_names','source_interval_details_json','model_name','dataset_id',
+  'declared_dataset_version','declared_dataset_status','dataset_status_note',
+  'dataset_declaration_schema_version','viewer_chart_start_inclusive','viewer_chart_end_exclusive',
+  'common_map_coverage_end_exclusive','export_scope',
+  'project_configuration_schema_version','model_presentation_schema_version',
+  'input_reader_name','input_reader_version','viewer_software_name',
+  'viewer_software_version','viewer_build_revision','interface_standard_version',
+  'design_token_schema_version','design_token_asset'
+]);
+const CSV_UNAVAILABLE='Not recorded';
+// Optional leading whitespace or invisible characters, followed by a formula
+// prefix, tab or line break.
+const CSV_FORMULA_PREFIX=/^[\s\uFEFF\u200B]*[\t\r\n=+\-@＝＋－＠]/u;
+// One row per selected element. Numeric identifiers and areas are not scanned
+// for formula prefixes; zone IDs such as -99 are genuine signed numbers.
+const ELEMENT_CSV_COLUMNS=[
+  'selection_identity','element_id','subregion_id','zone_type','zone_id','zone_name',
+  'zone_assignment_status','element_area_acres','selection_type','selection_name',
+  'selected_element_count','selected_area_acres','model_name','dataset_id',
+  'declared_dataset_version','declared_dataset_status','dataset_status_note',
+  'dataset_declaration_schema_version','export_content',
+  'project_configuration_schema_version','model_presentation_schema_version',
+  'input_reader_name','input_reader_version','viewer_software_name',
+  'viewer_software_version','viewer_build_revision','exported_at_utc'
+];
+const ELEMENT_CSV_TEXT_COLUMNS=new Set([
+  'selection_identity','zone_type','zone_name','zone_assignment_status','selection_type',
+  'selection_name','model_name','dataset_id','declared_dataset_version',
+  'declared_dataset_status','dataset_status_note','dataset_declaration_schema_version',
+  'export_content','project_configuration_schema_version','model_presentation_schema_version',
+  'input_reader_name','input_reader_version','viewer_software_name',
+  'viewer_software_version','viewer_build_revision'
+]);
+
+function csvCell(value){
+  const text=value===null||value===undefined?'':String(value);
+  return '"'+text.replace(/"/g,'""')+'"';
+}
+function csvNumber(value){
+  return value===null||value===undefined||!Number.isFinite(value)?'':String(value);
+}
+function csvMetadataValue(value){
+  return value===null||value===undefined||value===''?CSV_UNAVAILABLE:String(value);
+}
+function csvSeriesIdentity(group){
+  if(group.codes.length===1&&(!group.id||group.id===group.codes[0]))
+    return `category:${group.codes[0]}`;
+  const identity=group.id||group.codes.join('|');
+  return identity.startsWith('group:')?identity:`group:${identity}`;
+}
+function csvSourceIntervals(data,group,intervalStart,intervalEnd){
+  const codesBySource=new Map();
+  for(const code of group.codes){
+    const source=Object.keys(manifest.codes).find(name=>manifest.codes[name].includes(code));
+    if(!source)throw Error(`No source is recorded for category ${code}`);
+    if(!codesBySource.has(source))codesBySource.set(source,[]);
+    codesBySource.get(source).push(code);
   }
-  return '\ufeff'+out.map(row=>row.map(csvCell).join(',')).join('\r\n')+'\r\n';
+  return [...codesBySource.entries()].sort(([left],[right])=>left.localeCompare(right))
+    .map(([source,codes])=>{
+      const records=data.series[source]||[];
+      const record=recordForDay(records,intervalStart);
+      if(!record)return {
+        source,category_codes:codes,coverage_status:'unavailable',
+        source_interval_start_inclusive:CSV_UNAVAILABLE,
+        source_interval_end_exclusive:CSV_UNAVAILABLE,
+        viewer_interval_end_exclusive:CSV_UNAVAILABLE
+      };
+      const index=records.indexOf(record);
+      const snapshotSource=manifest.export_coverage?.sources?.[source];
+      const intervalStartDate=index>0
+        ?records[index-1].effective
+        :snapshotSource?.first_interval_start;
+      return {
+        source,category_codes:codes,coverage_status:'available',
+        source_interval_start_inclusive:csvMetadataValue(intervalStartDate),
+        source_interval_end_exclusive:record.effective,
+        viewer_interval_end_exclusive:chartEffective(record),
+        analytical_interval_start_inclusive:intervalStart,
+        analytical_interval_end_exclusive:intervalEnd
+      };
+    });
+}
+// Dataset and software identity shared by the analytical and Element IDs CSVs.
+function csvDatasetMetadata(exportedAt){
+  const dataset=manifest.dataset||{};
+  const presentation=manifest.viewer_presentation||{};
+  const reader=manifest.input_reader||{};
+  const modelConfiguration=manifest.model_configuration||{};
+  const software=manifest.viewer_software||{};
+  return {
+    model_name:csvMetadataValue(dataset.model||modelConfiguration.model_title),
+    dataset_id:csvMetadataValue(dataset.dataset_id),
+    declared_dataset_version:csvMetadataValue(dataset.version_label),
+    declared_dataset_status:csvMetadataValue(dataset.status),
+    dataset_status_note:csvMetadataValue(dataset.status_note),
+    dataset_declaration_schema_version:csvMetadataValue(
+      dataset.version),
+    project_configuration_schema_version:csvMetadataValue(
+      manifest.project_schema_version===undefined
+        ?undefined:`Version ${manifest.project_schema_version}`),
+    model_presentation_schema_version:csvMetadataValue(
+      modelConfiguration.schema_version??modelConfiguration.version),
+    input_reader_name:csvMetadataValue(reader.name),
+    input_reader_version:csvMetadataValue(reader.version),
+    viewer_software_name:csvMetadataValue(software.name||'IWFM Land Use Viewer'),
+    viewer_software_version:csvMetadataValue(
+      software.version||manifest.viewer_software_version),
+    viewer_build_revision:csvMetadataValue(
+      software.build_revision||manifest.build_revision),
+    interface_standard_version:csvMetadataValue(
+      presentation.interface_standard_version),
+    design_token_schema_version:csvMetadataValue(
+      presentation.design_token_schema_version),
+    design_token_asset:csvMetadataValue(
+      presentation.design_tokens_sha256
+        ?`${presentation.source||'unspecified'}; SHA-256 ${presentation.design_tokens_sha256}`
+        :undefined),
+    exported_at_utc:exportedAt
+  };
+}
+function csvExportMetadata(info,scope,rows,exportedAt){
+  const coverage=manifest.export_coverage?.effective||{};
+  return {
+    ...csvDatasetMetadata(exportedAt),
+    viewer_chart_start_inclusive:csvMetadataValue(coverage.chart_start||rows[0].date),
+    viewer_chart_end_exclusive:csvMetadataValue(
+      coverage.chart_end_exclusive||'Independent source tails; no shared chart end'),
+    common_map_coverage_end_exclusive:csvMetadataValue(
+      coverage.common_end_exclusive||manifest.coverage_end),
+    map_display_year_start:csvMetadataValue(manifest.start_year),
+    map_display_year_end:csvMetadataValue(manifest.last_year),
+    exported_period_start_inclusive:rows[0].date,
+    exported_period_end_exclusive:rows.at(-1).date,
+    export_scope:scope
+  };
+}
+function csvFormulaRisks(records,columns=CSV_TEXT_COLUMNS){
+  const flagged=new Set();
+  let count=0;
+  for(const record of records){
+    for(const column of columns){
+      if(CSV_FORMULA_PREFIX.test(String(record[column]??''))){
+        flagged.add(column);
+        count++;
+      }
+    }
+  }
+  return {columns:[...flagged].sort(),count};
+}
+function csvText(columns,records){
+  return '\uFEFF'+[
+    columns.map(csvCell).join(','),
+    ...records.map(record=>columns.map(column=>csvCell(record[column])).join(','))
+  ].join('\r\n')+'\r\n';
+}
+function makeSeriesCsv(data,series,info,scope){
+  if(scope!=='charted_categories'&&scope!=='all_categories')
+    throw Error(`Unsupported CSV scope: ${scope}`);
+  const rows=chartRows(data,series);
+  if(rows.length<2)throw Error('No chart intervals are available for this selection');
+  const exportedAt=new Date().toISOString();
+  const metadata=csvExportMetadata(info,scope,rows,exportedAt);
+  const records=[];
+  for(let index=0;index<rows.length-1;index++){
+    const interval=rows[index];
+    const intervalEnd=rows[index+1].date;
+    for(const group of series){
+      const value=chartValue(interval,group);
+      const coverageStatus=value===null||value===undefined
+        ?'unavailable':value===0?'covered_zero':'available';
+      records.push({
+        interval_start_inclusive:interval.date,
+        interval_end_exclusive:intervalEnd,
+        category_name:group.name,
+        series_identity:csvSeriesIdentity(group),
+        category_codes:group.codes.join(';'),
+        acres:csvNumber(value),
+        percent_of_selected_area_percent:csvNumber(
+          value===null||value===undefined||!Number.isFinite(info.acres)||info.acres<=0
+            ?null:100*value/info.acres),
+        coverage_status:coverageStatus,
+        selection_type:exportSelectionType(info.type),
+        selection_name:info.title,
+        selection_identity:info.identity.text,
+        selected_element_count:info.identity.count,
+        subregion_ids:info.regions.join(';'),
+        zone_ids:(info.basinIds||[]).join(';'),
+        zone_names:info.names.join(';'),
+        selected_area_acres:csvNumber(info.acres),
+        source_interval_details_json:JSON.stringify(
+          csvSourceIntervals(data,group,interval.date,intervalEnd)),
+        ...metadata
+      });
+    }
+  }
+  return {text:csvText(CSV_COLUMNS,records),records,risk:csvFormulaRisks(records),rows,exportedAt};
+}
+function zoneAssignment(element){
+  if(!hasSubbasins())return {zone_type:'',zone_id:'',zone_name:'',zone_assignment_status:'zones_not_configured'};
+  const id=element.subbasin;
+  const unassigned=id===null||id===undefined||String(id)==='-99';
+  return {
+    zone_type:zoneConfiguration().singular,
+    zone_id:id===null||id===undefined?'':id,
+    zone_name:id===null||id===undefined?'':zoneName(id),
+    zone_assignment_status:unassigned?'unassigned':'assigned'
+  };
+}
+function makeElementCsv(info){
+  const exportedAt=new Date().toISOString();
+  const metadata=csvDatasetMetadata(exportedAt);
+  const seen=new Set();
+  const records=[];
+  for(const element of info.members){
+    if(seen.has(element.id))throw Error(`Duplicate element ${element.id} in selection membership`);
+    seen.add(element.id);
+    records.push({
+      selection_identity:info.identity.text,
+      element_id:element.id,
+      subregion_id:element.region,
+      ...zoneAssignment(element),
+      element_area_acres:csvNumber(element.acres),
+      selection_type:exportSelectionType(info.type),
+      selection_name:info.title,
+      selected_element_count:info.identity.count,
+      selected_area_acres:csvNumber(info.acres),
+      ...metadata,
+      export_content:'element_membership'
+    });
+  }
+  if(records.length!==info.identity.count)throw Error('Element membership count does not match the selection identity');
+  return {
+    text:csvText(ELEMENT_CSV_COLUMNS,records),records,
+    risk:csvFormulaRisks(records,ELEMENT_CSV_TEXT_COLUMNS),exportedAt
+  };
+}
+function filenamePart(value,fallback,maxLength=48){
+  const normalized=String(value??'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'');
+  const safe=normalized.replace(/[^A-Za-z0-9]+/g,'-').replace(/^-+|-+$/g,'')
+    .slice(0,maxLength).replace(/-+$/g,'').toLowerCase();
+  return safe||fallback;
+}
+function zoneFilenameDescription(id){
+  const term=zoneConfiguration().singular||'';
+  const words=term.trim().split(/\s+/).filter(Boolean).map(regexLiteral);
+  const name=zoneName(id);
+  const description=words.length?name.replace(new RegExp(`\\b${words.join('\\s+')}\\b`,'giu'),' '):name;
+  return description.trim()===String(id)?'':description;
+}
+function selectionFilenamePart(info){
+  if(info.type==='elements'){
+    const ids=[...new Set(info.elementIds)].sort((left,right)=>left-right);
+    if(ids.length<=10)return filenamePart(`elements-${ids.join('-')}`,'elements');
+    const hash=info.identity?.hash||selectionIdentity('elements',null,ids).hash;
+    return `elements-${ids.length}-${hash.slice(0,12)}`;
+  }
+  const id=info.selectionId??info.elementIds[0]??'selected';
+  if(info.type==='subbasin'){
+    const typeToken=filenamePart(zoneConfiguration().singular,'zone',24);
+    const description=zoneFilenameDescription(id);
+    return filenamePart(`${typeToken}-${id}${description?`-${description}`:''}`,'selection',72);
+  }
+  return filenamePart(`${exportSelectionType(info.type)}-${id}`,'selection',72);
+}
+const FILENAME_VIEWER_TOKENS=new Set(['landuse','land','use','iwfm','lu']);
+// A configured prefix is omitted when the canonical model, dataset and
+// "landuse" fields already state everything it says (for example the legacy
+// C2VSimFG_v1_5_landuse prefix). Other configured prefixes are retained.
+function configuredFilenamePrefix(modelToken,datasetToken){
+  const prefix=filenamePart(manifest.model_configuration?.export_filename_prefix,'',32);
+  if(!prefix)return '';
+  const modelTokens=modelToken.split('-');
+  const known=new Set([...modelTokens,...datasetToken.split('-'),...FILENAME_VIEWER_TOKENS]);
+  const tokens=prefix.split('-');
+  const redundant=tokens.every(token=>known.has(token))&&
+    tokens.some(token=>modelTokens.includes(token)||token==='landuse');
+  return redundant?'':prefix;
+}
+function exportFilename(info,content,extension,rows=null){
+  const dataset=manifest.dataset||{};
+  const model=manifest.model_configuration?.model_title;
+  const modelName=dataset.model||model||'model-not-recorded';
+  const datasetName=dataset.dataset_id||dataset.version_label||'dataset-not-recorded';
+  const modelToken=filenamePart(modelName,'model-not-recorded',32);
+  const datasetToken=filenamePart(datasetName,'dataset-not-recorded',40);
+  const configuredPrefix=configuredFilenamePrefix(modelToken,datasetToken);
+  const parts=[
+    ...(configuredPrefix?[configuredPrefix]:[]),
+    modelToken,
+    datasetToken,
+    'landuse',
+    selectionFilenamePart(info),
+    filenamePart(content,'export'),
+    ...(rows?[`${rows[0].date}-to-${rows.at(-1).date}`]:[])
+  ];
+  return `${parts.join('_')}.${extension}`;
 }
 function downloadBlob(blob,filename){
-  const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+  const url=URL.createObjectURL(blob),anchor=document.createElement('a');
+  anchor.href=url;anchor.download=filename;document.body.append(anchor);
+  anchor.click();anchor.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
-function exportFilename(info,extension){return 'C2VSimFG_landuse_'+info.title.replace(/[^a-zA-Z0-9_-]+/g,'_')+'.'+extension}
-function exportCsv(){
-  if(!selectedData)return;const info=selectedGeography(),all=$('exportscope').value==='all';
-  const series=all?Object.values(manifest.codes).flat().map(code=>({name:manifest.labels[code],codes:[code]})):chartState.groupsNow;
-  if(!series.length)return;
-  downloadBlob(new Blob([makeSeriesCsv(selectedData,series,info)],{type:'text/csv;charset=utf-8'}),exportFilename(info,all?'all_categories.csv':'charted_categories.csv'));
-  $('exportstatus').textContent='Downloaded '+(all?'all land-use categories':'charted categories')+' as CSV.';
+function confirmFormulaRisk(risk){
+  if(!risk.count)return true;
+  const warning=[
+    'Some text fields begin with characters that spreadsheet software may treat as formulas.',
+    'CSV quoting does not prevent formula execution. Values will remain unchanged; import',
+    'the flagged fields as text if you open this file in spreadsheet software.',
+    `Potentially affected columns: ${risk.columns.join(', ')}. Continue with the unchanged CSV?`
+  ].join(' ');
+  if(window.confirm(warning))return true;
+  $('exportstatus').textContent='CSV download canceled; no file was created.';
+  return false;
 }
-function wrapCanvasText(ctx,text,width){
-  const lines=[];let line='';for(const word of text.split(/\s+/)){const next=line?line+' '+word:word;if(line&&ctx.measureText(next).width>width){lines.push(line);line=word}else line=next}if(line)lines.push(line);return lines;
+function exportCsv(scope){
+  if(!selectedData)throw Error('Select a map feature before exporting CSV');
+  const info=exportableGeography();
+  const series=scope==='all_categories'
+    ?Object.values(manifest.codes).flat().map(code=>({
+      id:code,name:manifest.labels[code],codes:[code]
+    }))
+    :chartState?.groupsNow||[];
+  if(!series.length)throw Error('No categories are available for this CSV scope');
+  const result=makeSeriesCsv(selectedData,series,info,scope);
+  if(!confirmFormulaRisk(result.risk))return false;
+  const label=scope==='all_categories'?'all land use categories':'charted categories';
+  downloadBlob(
+    new Blob([result.text],{type:'text/csv;charset=utf-8'}),
+    exportFilename(info,scope,'csv',result.rows)
+  );
+  $('exportstatus').textContent=`Downloaded ${label} as CSV.`;
+  return true;
+}
+function exportElementCsv(){
+  try{
+    if(!selectedData)throw Error('Select a map feature before exporting element IDs');
+    const info=exportableGeography();
+    const result=makeElementCsv(info);
+    if(!confirmFormulaRisk(result.risk))return false;
+    downloadBlob(
+      new Blob([result.text],{type:'text/csv;charset=utf-8'}),
+      exportFilename(info,'element_ids','csv')
+    );
+    $('exportstatus').textContent=`Downloaded ${result.records.length.toLocaleString()} element IDs as CSV.`;
+    return true;
+  }catch(error){
+    $('exportstatus').textContent=`Element IDs CSV export failed: ${error.message}`;
+    return false;
+  }
+}
+function positionCsvOptions(){
+  const options=$('csv-scope-options');
+  if(options.hidden)return;
+  const button=$('exportcsv');
+  const panel=$('detail');
+  const panelRect=panel.getBoundingClientRect();
+  const control=button.getBoundingClientRect();
+  const gap=8;
+  const panelLeft=Math.max(0,panelRect.left+panel.clientLeft);
+  const panelRight=Math.min(
+    window.innerWidth,
+    panelRect.left+panel.clientLeft+panel.clientWidth
+  );
+  const availableWidth=Math.max(0,panelRight-panelLeft-gap*2);
+  options.style.minWidth=`${Math.min(208,availableWidth)}px`;
+  options.style.maxWidth=`${availableWidth}px`;
+  const menu=options.getBoundingClientRect();
+  const left=Math.max(
+    panelLeft+gap,
+    Math.min(control.right-menu.width,panelRight-gap-menu.width)
+  );
+  const panelTop=panelRect.top+panel.clientTop;
+  const panelBottom=panelTop+panel.clientHeight;
+  const availableAbove=Math.max(
+    0,
+    Math.min(control.top-Math.max(panelTop,0),control.top-gap)
+  );
+  const availableBelow=Math.max(
+    0,
+    Math.min(panelBottom-control.bottom,window.innerHeight-control.bottom-gap)
+  );
+  const openAbove=availableBelow<menu.height+gap&&
+    (availableAbove>=menu.height+gap||availableAbove>availableBelow);
+  const requestedTop=openAbove
+    ?control.top-menu.height-gap
+    :control.bottom+gap;
+  const maxTop=Math.max(gap,window.innerHeight-menu.height-gap);
+  options.style.left=`${left}px`;
+  options.style.top=`${Math.max(gap,Math.min(requestedTop,maxTop))}px`;
+  options.dataset.placement=openAbove?'above':'below';
+}
+function toggleCsvOptions(){
+  const button=$('exportcsv');
+  if(button.disabled)return;
+  const options=$('csv-scope-options');
+  const opening=options.hidden;
+  options.hidden=!opening;
+  button.setAttribute('aria-expanded',String(opening));
+  if(opening){
+    $('export-chart-csv').focus({preventScroll:true});
+    positionCsvOptions();
+  }
+}
+function closeCsvOptions(returnFocus=false){
+  const button=$('exportcsv');
+  const options=$('csv-scope-options');
+  if(options.hidden)return;
+  options.hidden=true;
+  options.dataset.placement='below';
+  button.setAttribute('aria-expanded','false');
+  if(returnFocus)button.focus({preventScroll:true});
+}
+function runCsvExport(scope){
+  try{
+    exportCsv(scope);
+  }catch(error){
+    $('exportstatus').textContent=`CSV export failed: ${error.message}`;
+  }finally{
+    closeCsvOptions(true);
+  }
+}
+function installCsvControls(){
+  $('exportcsv').addEventListener('click',toggleCsvOptions);
+  $('exportcsv').addEventListener('keydown',event=>{
+    if(event.key==='Enter'||event.key===' '){
+      event.preventDefault();
+      toggleCsvOptions();
+    }
+  });
+  $('export-chart-csv').addEventListener('click',()=>runCsvExport('charted_categories'));
+  $('export-all-csv').addEventListener('click',()=>runCsvExport('all_categories'));
+  $('exportelements').addEventListener('click',()=>{
+    closeCsvOptions();
+    exportElementCsv();
+  });
+  $('exportpng').addEventListener('click',exportChart);
+  $('exportcontrols').addEventListener('focusout',()=>{
+    setTimeout(()=>{
+      if(!$('csv-scope-options').hidden&&
+        !$('csv-export-control')?.contains(document.activeElement))
+        closeCsvOptions();
+    },0);
+  });
+  document.addEventListener('pointerdown',event=>{
+    if(!$('csv-export-control').contains(event.target))closeCsvOptions();
+  });
+  document.addEventListener('scroll',positionCsvOptions,true);
+  window.addEventListener('resize',positionCsvOptions);
+  document.addEventListener('keydown',event=>{
+    if(event.key==='Escape'&&!$('csv-scope-options').hidden){
+      event.preventDefault();
+      closeCsvOptions(true);
+    }
+  });
+}
+function wrapCanvasText(context,text,width){
+  if(width<=0)throw Error('Export text width must be positive');
+  const lines=[];
+  let line='';
+  for(const word of String(text).split(/\s+/).filter(Boolean)){
+    if(context.measureText(word).width>width){
+      if(line)lines.push(line),line='';
+      let fragment='';
+      for(const character of [...word]){
+        if(fragment&&context.measureText(fragment+character).width>width){
+          lines.push(fragment);
+          fragment=character;
+        }else fragment+=character;
+      }
+      line=fragment;
+      continue;
+    }
+    const next=line?`${line} ${word}`:word;
+    if(line&&context.measureText(next).width>width){
+      lines.push(line);
+      line=word;
+    }else line=next;
+  }
+  if(line)lines.push(line);
+  return lines;
+}
+const PNG_FIGURE={
+  width:1440,
+  minimumHeight:1000,
+  margin:56,
+  titlePx:30,
+  subtitlePx:20,
+  contextPx:16,
+  legendPx:19,
+  tickPx:17,
+  axisTitlePx:19,
+  footerPx:15,
+  titleLineHeight:38,
+  subtitleLineHeight:28,
+  contextLineHeight:24,
+  lineHeight:24,
+  footerLineHeight:22,
+  plotHeight:540,
+  seriesWidthFactor:1.5,
+  // Vertical space between consecutive figure blocks, in pixels.
+  gaps:{titleSubtitle:6,subtitleContext:12,contextLegend:22,legendPlot:22,plotFooter:20}
+};
+function figureFont(size,weight=''){
+  const family=getComputedStyle(document.body).fontFamily;
+  return `${weight?`${weight} `:''}${size}px ${family}`;
+}
+function regexLiteral(text){return String(text).replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}
+function previousDay(date){
+  return new Date(Date.parse(`${date}T00:00:00Z`)-86400000).toISOString().slice(0,10);
+}
+function figureDate(date,parts){
+  return new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US',{...parts,timeZone:'UTC'});
+}
+// Month wording when the plotted period starts and ends on month boundaries;
+// otherwise the first and last plotted days. CSVs keep the exact inclusive
+// start and exclusive end dates.
+function figurePeriodText(start,endExclusive){
+  const last=previousDay(endExclusive);
+  if(start.slice(8)==='01'&&endExclusive.slice(8)==='01'){
+    const first=figureDate(start,{month:'long',year:'numeric'});
+    const final=figureDate(last,{month:'long',year:'numeric'});
+    return first===final?first:`${first}–${final}`;
+  }
+  const day={month:'long',day:'numeric',year:'numeric'};
+  return `${figureDate(start,day)}–${figureDate(last,day)}`;
+}
+// Sources are independent, so the plotted period is not a common coverage
+// period. When plotted series begin or end on different dates, say so.
+function plottedCoverageNote(state){
+  const starts=new Set(),ends=new Set();
+  for(const group of state.groupsNow){
+    let first=null,last=null;
+    for(let index=0;index<state.rows.length-1;index++){
+      const value=chartValue(state.rows[index],group);
+      if(value===null||value===undefined)continue;
+      if(first===null)first=state.rows[index].date;
+      last=state.rows[index+1].date;
+    }
+    if(first!==null){starts.add(first);ends.add(last)}
+  }
+  const day={month:'long',day:'numeric',year:'numeric'};
+  const range=(values,lastDay)=>{
+    const sorted=[...values].sort();
+    const shown=sorted.map(date=>figureDate(lastDay?previousDay(date):date,day));
+    return `${shown[0]} to ${shown.at(-1)}`;
+  };
+  const notes=[];
+  if(starts.size>1)notes.push(`begins ${range(starts,false)}`);
+  if(ends.size>1)notes.push(`ends ${range(ends,true)}`);
+  return notes.length
+    ?`Plotted source coverage differs: ${notes.join('; ')}. Intervals are not extrapolated.`
+    :'';
+}
+function figureGeographicTitle(info){
+  if(info.type!=='subbasin')return info.title;
+  const key=String(info.selectionId),name=zoneName(key),term=zoneConfiguration().singular;
+  if(key==='-99'||new RegExp(`(^|\\s)${regexLiteral(term)}(\\s|$)`,'iu').test(name))return name;
+  const match=/^(.*\S)\s*(\([^()]*\))$/u.exec(name);
+  return match?`${match[1]} ${term} ${match[2]}`:`${name} ${term}`;
+}
+function chartFigureMetadata(info,state){
+  const dataset=manifest.dataset||{};
+  const modelName=dataset.model||manifest.model_configuration?.model_title||'IWFM';
+  const version=dataset.version_label||dataset.dataset_id||'Dataset version not declared';
+  const area=info.acres.toLocaleString(undefined,{maximumFractionDigits:1});
+  const regions=(info.type==='element'||info.type==='elements')&&info.regions.length
+    ?` · Subregion${info.regions.length===1?'':'s'} ${info.regions.join(', ')}`:'';
+  const coverageNote=plottedCoverageNote(state);
+  const status=dataset.status||CSV_UNAVAILABLE;
+  const note=dataset.status_note||'Dataset limitations are not recorded.';
+  return {
+    title:`Land use history — ${figureGeographicTitle(info)}`,
+    subtitle:`${modelName} · ${version} · ${figurePeriodText(state.rows[0].date,state.rows.at(-1).date)}`,
+    context:[`Selected area: ${area} acres${regions}`,...(coverageNote?[coverageNote]:[])],
+    footer:[
+      'Specified land use inputs, not simulated results. Gaps mark unavailable input coverage, '
+        +'which is distinct from a covered zero.',
+      `Dataset status: ${status}. ${note}`,
+      `Exported ${new Date().toISOString().slice(0,10)} UTC.`
+    ]
+  };
+}
+function figureLegendLayout(context,groups,width){
+  const columns=groups.length>=12?3:groups.length>=5?2:1;
+  const columnGap=24;
+  const columnWidth=(width-columnGap*(columns-1))/columns;
+  const rows=[];
+  context.font=figureFont(PNG_FIGURE.legendPx);
+  for(let index=0;index<groups.length;index+=columns){
+    const row=groups.slice(index,index+columns).map((group,column)=>{
+      const label=window.chartSeriesDisplayName(group,groups);
+      return {
+        group,
+        column,
+        lines:wrapCanvasText(context,label,columnWidth-42)
+      };
+    });
+    const lineCount=Math.max(...row.map(item=>item.lines.length));
+    rows.push({items:row,height:lineCount*PNG_FIGURE.lineHeight+4});
+  }
+  return {columnGap,columnWidth,columns,rows,height:rows.reduce(
+    (total,row)=>total+row.height,0
+  )};
+}
+// Text is drawn with a top baseline, centred vertically in each line box, so
+// every block occupies exactly its measured height.
+function figureTextTop(lineTop,lineHeight,px){return lineTop+(lineHeight-px)/2}
+function drawFigureLegend(context,layout,top){
+  const {margin,legendPx,lineHeight,seriesWidthFactor}=PNG_FIGURE;
+  context.font=figureFont(legendPx);
+  context.textAlign='left';
+  context.textBaseline='top';
+  context.fillStyle=tokenColor('primary-text');
+  let rowTop=top;
+  for(const row of layout.rows){
+    for(const item of row.items){
+      const left=margin+item.column*(layout.columnWidth+layout.columnGap);
+      const sampleY=rowTop+lineHeight/2;
+      context.strokeStyle=seriesColor(item.group);
+      context.lineWidth=tokenNumber('chart-series-width')*seriesWidthFactor;
+      context.beginPath();
+      context.moveTo(left,sampleY);
+      context.lineTo(left+26,sampleY);
+      context.stroke();
+      item.lines.forEach((line,index)=>{
+        context.fillText(line,left+36,figureTextTop(rowTop+index*lineHeight,lineHeight,legendPx));
+      });
+    }
+    rowTop+=row.height;
+  }
+  return rowTop;
+}
+function planTechnicalFigure(context,metadata,groups){
+  const figure=PNG_FIGURE,gaps=figure.gaps,textWidth=figure.width-2*figure.margin;
+  const block=(name,px,weight,lineHeight,texts)=>{
+    const font=figureFont(px,weight);
+    context.font=font;
+    const lines=texts.flatMap(text=>wrapCanvasText(context,text,textWidth));
+    return {name,px,font,lineHeight,lines,height:lines.length*lineHeight};
+  };
+  const title=block('title',figure.titlePx,'bold',figure.titleLineHeight,[metadata.title]);
+  const subtitle=block('subtitle',figure.subtitlePx,'',figure.subtitleLineHeight,[metadata.subtitle]);
+  const context_=block('context',figure.contextPx,'',figure.contextLineHeight,metadata.context);
+  const legend=figureLegendLayout(context,groups,textWidth);
+  const footer=block('footer',figure.footerPx,'',figure.footerLineHeight,metadata.footer);
+  const plot={name:'plot',height:figure.plotHeight};
+  let top=figure.margin;
+  const place=(item,gapAfter)=>{
+    item.top=top;
+    item.bottom=top+item.height;
+    top=item.bottom+gapAfter;
+  };
+  place(title,gaps.titleSubtitle);
+  place(subtitle,gaps.subtitleContext);
+  place(context_,gaps.contextLegend);
+  place(legend,gaps.legendPlot);
+  place(plot,gaps.plotFooter);
+  place(footer,0);
+  return {
+    width:figure.width,height:Math.max(figure.minimumHeight,footer.bottom+figure.margin),
+    textWidth,title,subtitle,context:context_,legend,plot,footer
+  };
+}
+function drawFigureBlock(context,block,color){
+  context.font=block.font;
+  context.fillStyle=color;
+  context.textAlign='left';
+  context.textBaseline='top';
+  block.lines.forEach((line,index)=>context.fillText(
+    line,PNG_FIGURE.margin,figureTextTop(block.top+index*block.lineHeight,block.lineHeight,block.px)
+  ));
 }
 async function exportChart(){
   if(!chartState?.groupsNow.length||!selectedData)return;
-  const state=chartState,info=selectedGeography();syncExportButtons(true);$('exportstatus').textContent='Preparing chart image…';
+  const state=chartState;
+  syncExportButtons(true);
+  $('exportstatus').textContent='Preparing technical PNG figure…';
   try{
-    const width=1440,margin=42,plot=document.createElement('canvas');
-    paintChart(null,{canvas:plot,width:width-2*margin,height:540,dpr:1,state});
-    const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');ctx.font='18px system-ui';
-    const metadata=['Subregions: '+info.regions.join(', '),'Subbasins: '+info.names.join('; '),
-      'Selected area: '+info.acres.toLocaleString(undefined,{maximumFractionDigits:1})+' acres · Chart units: acres',
-      'Period: '+displayDate(state.rows[0].date)+' through '+displayDate(state.rows.at(-1).date)+' (exclusive)',
-      'Map date: '+displayDate(state.selectedDate)];
-    if(info.type==='elements')metadata.push('Elements: '+info.elementIds.slice(0,24).join(', ')+(info.elementIds.length>24?' … (complete list in CSV)':''));
-    const metaLines=metadata.flatMap(text=>wrapCanvasText(ctx,text,width-2*margin));
-    const colWidth=(width-2*margin)/2;
-    const legend=state.groupsNow.map(g=>({g,lines:wrapCanvasText(ctx,g.name+' ['+g.codes.join(', ')+']',colWidth-42)}));
-    let legendHeight=0;for(let i=0;i<legend.length;i+=2)legendHeight+=Math.max(legend[i].lines.length,legend[i+1]?.lines.length||0)*25+10;
-    const chartY=100+metaLines.length*27;canvas.width=width;canvas.height=chartY+plot.height+legendHeight+95;
-    ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.fillStyle='#14394a';ctx.font='bold 28px system-ui';ctx.fillText('C2VSimFG land use · '+info.title,margin,44);
-    ctx.fillStyle='#425965';ctx.font='18px system-ui';metaLines.forEach((line,i)=>ctx.fillText(line,margin,80+i*27));
-    ctx.drawImage(plot,margin,chartY);let y=chartY+plot.height+30;
-    for(let i=0;i<legend.length;i+=2){for(let j=0;j<2&&i+j<legend.length;j++){const item=legend[i+j],x=margin+j*colWidth;ctx.strokeStyle=seriesColor(item.g);ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(x,y-5);ctx.lineTo(x+24,y-5);ctx.stroke();ctx.fillStyle='#182836';item.lines.forEach((line,k)=>ctx.fillText(line,x+34,y+k*25))}y+=Math.max(legend[i].lines.length,legend[i+1]?.lines.length||0)*25+10}
-    ctx.fillStyle='#49616c';ctx.font='15px system-ui';ctx.fillText('IWFM input intervals end at their timestamps; the chart does not extrapolate beyond input coverage.',margin,canvas.height-23);
-    const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('Could not create PNG')),'image/png'));
-    downloadBlob(blob,exportFilename(info,'png'));$('exportstatus').textContent='Downloaded chart with selection details and legend.';
-  }catch(error){$('exportstatus').textContent='Chart export failed: '+error.message}finally{syncExportButtons()}
+    const info=exportableGeography();
+    const {width,margin,tickPx,axisTitlePx}=PNG_FIGURE;
+    const canvas=document.createElement('canvas');
+    const context=canvas.getContext('2d');
+    if(!context)throw Error('A 2D canvas is unavailable for PNG export');
+    const metadata=chartFigureMetadata(info,state);
+    const figure=planTechnicalFigure(context,metadata,state.groupsNow);
+    const plot=document.createElement('canvas');
+    paintChart(null,{
+      canvas:plot,width:width-2*margin,height:figure.plot.height,dpr:1,state,showCursor:false,
+      style:{
+        tickFont:figureFont(tickPx),
+        axisTitleFont:figureFont(axisTitlePx),
+        seriesLineWidth:tokenNumber('chart-series-width')*PNG_FIGURE.seriesWidthFactor,
+        leftMarginMinimum:56,
+        axisTitleGap:10,
+        bottomMargin:64,
+        xTickBaselineOffset:22,
+        xAxisTitleBottomOffset:10
+      }
+    });
+    canvas.width=figure.width;
+    canvas.height=figure.height;
+    context.fillStyle=tokenColor('chart-background');
+    context.fillRect(0,0,canvas.width,canvas.height);
+    drawFigureBlock(context,figure.title,tokenColor('primary-text'));
+    drawFigureBlock(context,figure.subtitle,tokenColor('secondary-text'));
+    drawFigureBlock(context,figure.context,tokenColor('secondary-text'));
+    drawFigureLegend(context,figure.legend,figure.legend.top);
+    context.drawImage(plot,margin,figure.plot.top);
+    drawFigureBlock(context,figure.footer,tokenColor('secondary-text'));
+    const blob=await new Promise((resolve,reject)=>{
+      canvas.toBlob(result=>result?resolve(result):reject(Error('Could not create PNG')),'image/png');
+    });
+    downloadBlob(blob,exportFilename(info,'technical_figure','png',state.rows));
+    $('exportstatus').textContent='Downloaded the technical PNG figure.';
+  }catch(error){
+    $('exportstatus').textContent=`PNG export failed: ${error.message}`;
+  }finally{
+    syncExportButtons();
+  }
 }
 
 function active(){return [...document.querySelectorAll('.cat:checked')].map(x=>x.value)}

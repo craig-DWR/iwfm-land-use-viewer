@@ -518,9 +518,15 @@
     return sample;
   }
 
-  function duplicateSeriesNames() {
-    const labels = chartState.groupsNow.map((group) => group.name);
+  function duplicateSeriesNames(groups = chartState.groupsNow) {
+    const labels = groups.map((group) => group.name);
     return new Set(labels.filter((name, index) => labels.indexOf(name) !== index));
+  }
+
+  function chartSeriesDisplayName(group, groups = chartState.groupsNow) {
+    return duplicateSeriesNames(groups).has(group.name)
+      ? `${group.name} (${group.codes.join(", ")})`
+      : group.name;
   }
 
   function tableCell(tag, text, className) {
@@ -545,7 +551,6 @@
     );
     head.append(headings);
     const body = document.createElement("tbody");
-    const duplicates = duplicateSeriesNames();
     for (const { group, value } of chartDisplayGroups(row)) {
       const covered = value !== null && value !== undefined;
       const tableRow = document.createElement("tr");
@@ -554,12 +559,11 @@
       const sampleCell = document.createElement("td");
       sampleCell.className = "chart-value-sample";
       sampleCell.append(seriesSample(group));
-      const nameCell = tableCell("td", group.name, "chart-value-name");
-      if (duplicates.has(group.name)) {
-        const identifiers = document.createElement("small");
-        identifiers.textContent = ` Category IDs ${group.codes.join(", ")}`;
-        nameCell.append(identifiers);
-      }
+      const nameCell = tableCell(
+        "td",
+        chartSeriesDisplayName(group),
+        "chart-value-name",
+      );
       tableRow.append(
         sampleCell,
         nameCell,
@@ -649,17 +653,12 @@
     unit.textContent = " · acres";
     heading.append(unit);
     const row = chartRowAt(date);
-    const duplicates = duplicateSeriesNames();
     const rows = chartDisplayGroups(row).map(({ group, value }) => {
       const item = document.createElement("div");
       item.className = "chart-tip-row";
       const name = document.createElement("span");
       name.className = "chart-tip-name";
-      name.textContent = group.name;
-      if (duplicates.has(group.name)) {
-        name.classList.add("chart-tip-disambiguated");
-        name.append(` (${group.codes.join(", ")})`);
-      }
+      name.textContent = chartSeriesDisplayName(group);
       const measurement = document.createElement("span");
       measurement.className = "chart-tip-value";
       measurement.textContent =
@@ -810,15 +809,50 @@
     paintSharedChart();
   }
 
+  // Rounded axis limit with readable 1, 2, 2.5 or 5 x 10^n tick steps. The
+  // smallest limit giving four to six intervals is preferred so the plot keeps
+  // modest headroom (for example, a 222,214-acre peak uses 0-250,000 by
+  // 50,000) instead of a fixed four-interval scale that can nearly double it.
+  const ACREAGE_AXIS_HEADROOM = 1.04;
+  const ACREAGE_STEP_FACTORS = [1, 2, 2.5, 5];
+
   function niceAcreageScale(values) {
     const peak = Math.max(0, ...values.filter((value) => value !== null && value !== undefined));
-    if (peak === 0) return { maximum: 1, step: 0.25 };
-    const roughStep = peak / 4;
-    const magnitude = 10 ** Math.floor(Math.log10(roughStep));
-    const fraction = roughStep / magnitude;
-    const factor = fraction <= 1 ? 1 : fraction <= 2 ? 2 : fraction <= 5 ? 5 : 10;
-    const step = factor * magnitude;
-    return { maximum: step * 4, step };
+    if (peak === 0) return { maximum: 1, step: 0.25, intervals: 4 };
+    const target = peak * ACREAGE_AXIS_HEADROOM;
+    const choose = (minimumIntervals, maximumIntervals) => {
+      let best = null;
+      const firstExponent = Math.floor(Math.log10(target / maximumIntervals)) - 1;
+      for (let exponent = firstExponent; exponent <= firstExponent + 3; exponent += 1) {
+        for (const factor of ACREAGE_STEP_FACTORS) {
+          const step = factor * 10 ** exponent;
+          const intervals = Math.max(1, Math.ceil(target / step - 1e-9));
+          if (intervals < minimumIntervals || intervals > maximumIntervals) continue;
+          const maximum = intervals * step;
+          const better = !best
+            || maximum < best.maximum
+            || (maximum === best.maximum
+              && ((best.factor === 2.5 && factor !== 2.5)
+                || ((best.factor === 2.5) === (factor === 2.5) && intervals < best.intervals)));
+          if (better) best = { maximum, step, intervals, factor };
+        }
+      }
+      return best && { maximum: best.maximum, step: best.step, intervals: best.intervals };
+    };
+    return choose(4, 6) || choose(3, 8);
+  }
+
+  const ACREAGE_AXIS_TITLE = "Acreage (acres)";
+  const TICK_LABEL_OFFSET = 8;
+
+  // Full font-box height, so text drawn with a middle baseline stays within it.
+  function textBlockHeight(context, text) {
+    const metrics = context.measureText(text);
+    const fontBox = (metrics.fontBoundingBoxAscent || 0) + (metrics.fontBoundingBoxDescent || 0);
+    const glyphBox = (metrics.actualBoundingBoxAscent || 0) + (metrics.actualBoundingBoxDescent || 0);
+    return Math.ceil(
+      Math.max(fontBox, glyphBox) || Number(/(\d+(?:\.\d+)?)px/.exec(context.font)?.[1]) || 12,
+    );
   }
 
   function acreageTickText(value, step) {
@@ -851,24 +885,50 @@
     return ticks;
   }
 
-  function chartLayout(width, height, state, context) {
+  function chartLayout(width, height, state, context, style = null) {
     const values = state.rows.flatMap((row) =>
       state.groupsNow.map((group) => chartValue(row, group)),
     );
     const scale = niceAcreageScale(values);
-    context.font = tokenFont("chart-tick");
+    const tickFont = style?.tickFont || tokenFont("chart-tick");
+    const axisTitleFont = style?.axisTitleFont || tickFont;
+    context.font = axisTitleFont;
+    const axisTitleHeight = textBlockHeight(context, ACREAGE_AXIS_TITLE);
+    context.font = tickFont;
+    let tickWidth = 0;
+    for (let index = 0; index <= scale.intervals; index += 1) {
+      tickWidth = Math.max(
+        tickWidth,
+        context.measureText(acreageTickText(index * scale.step, scale.step)).width,
+      );
+    }
+    // The rotated axis title, a gap and the right-aligned tick labels are
+    // stacked horizontally so they cannot overlap at any tick-label width.
+    const axisTitlePad = style?.axisTitlePad ?? 2;
     const margin = {
-      left: Math.max(46, Math.ceil(context.measureText(acreageTickText(scale.maximum, scale.step)).width + 25)),
-      right: 12,
-      top: 16,
-      bottom: 36,
+      left: Math.max(
+        style?.leftMarginMinimum ?? 46,
+        Math.ceil(
+          axisTitlePad
+            + axisTitleHeight
+            + (style?.axisTitleGap ?? 6)
+            + tickWidth
+            + TICK_LABEL_OFFSET,
+        ),
+      ),
+      right: style?.rightMargin ?? 12,
+      top: style?.topMargin ?? 16,
+      bottom: style?.bottomMargin ?? 36,
     };
     const plotWidth = Math.max(0, width - margin.left - margin.right);
     const plotHeight = Math.max(0, height - margin.top - margin.bottom);
     const start = Date.parse(state.rows[0].date);
     const end = Date.parse(state.rows.at(-1).date);
     return {
+      axisTitleHeight,
+      axisTitlePad,
       end,
+      intervals: scale.intervals,
       margin,
       maximum: scale.maximum,
       plotHeight,
@@ -887,12 +947,14 @@
     };
   }
 
-  function paintChartAxes(context, layout) {
-    const { height, margin, maximum, plotHeight, plotWidth, step, ticks, width } = layout;
-    context.font = tokenFont("chart-tick");
+  function paintChartAxes(context, layout, style = null) {
+    const { height, intervals, margin, plotHeight, plotWidth, step, ticks, width } = layout;
+    const tickFont = style?.tickFont || tokenFont("chart-tick");
+    const axisTitleFont = style?.axisTitleFont || tickFont;
+    context.font = tickFont;
     context.textAlign = "right";
-    for (let index = 0; index <= 4; index += 1) {
-      const y = height - margin.bottom - (index * plotHeight) / 4;
+    for (let index = 0; index <= intervals; index += 1) {
+      const y = height - margin.bottom - (index * plotHeight) / intervals;
       context.strokeStyle = index ? tokenColor("chart-grid") : tokenColor("chart-baseline");
       context.lineWidth = tokenNumber("chart-grid-width");
       context.beginPath();
@@ -901,28 +963,53 @@
       context.stroke();
       context.fillStyle = tokenColor("chart-labels");
       const value = index * step;
-      context.fillText(acreageTickText(value, step), margin.left - 8, y + 4);
+      context.fillText(
+        acreageTickText(value, step),
+        margin.left - TICK_LABEL_OFFSET,
+        y + (style?.yTickBaselineOffset ?? 4),
+      );
     }
     context.save();
-    context.translate(15, height / 2);
+    context.translate(
+      layout.axisTitlePad + layout.axisTitleHeight / 2,
+      margin.top + plotHeight / 2,
+    );
     context.rotate(-Math.PI / 2);
     context.textAlign = "center";
+    context.textBaseline = "middle";
     context.fillStyle = tokenColor("chart-labels");
-    context.fillText("Acreage (acres)", 0, 0);
+    context.font = axisTitleFont;
+    context.fillText(ACREAGE_AXIS_TITLE, 0, 0);
     context.restore();
 
+    context.font = tickFont;
     context.textAlign = "center";
     context.fillStyle = tokenColor("chart-labels");
     for (const year of ticks) {
-      context.fillText(year, layout.x(`${year}-01-01`), height - margin.bottom + 16);
+      // A tick at the exclusive chart endpoint would otherwise be clipped.
+      const halfLabel = context.measureText(String(year)).width / 2;
+      const tickX = Math.min(
+        Math.max(layout.x(`${year}-01-01`), halfLabel + 2),
+        width - halfLabel - 2,
+      );
+      context.fillText(
+        year,
+        tickX,
+        height - margin.bottom + (style?.xTickBaselineOffset ?? 16),
+      );
     }
-    context.fillText("Calendar year", margin.left + plotWidth / 2, height - 5);
+    context.font = axisTitleFont;
+    context.fillText(
+      "Calendar year",
+      margin.left + plotWidth / 2,
+      height - (style?.xAxisTitleBottomOffset ?? 5),
+    );
   }
 
-  function paintChartSeries(context, layout, state) {
+  function paintChartSeries(context, layout, state, style = null) {
     for (const group of state.groupsNow) {
       context.strokeStyle = seriesColor(group);
-      context.lineWidth = tokenNumber("chart-series-width");
+      context.lineWidth = style?.seriesLineWidth ?? tokenNumber("chart-series-width");
       context.beginPath();
       let drawing = false;
       for (let index = 0; index < state.rows.length; index += 1) {
@@ -995,12 +1082,15 @@
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
     context.fillStyle = tokenColor("chart-background");
     context.fillRect(0, 0, width, height);
-    const layout = chartLayout(width, height, state, context);
+    const style = output?.style || null;
+    const layout = chartLayout(width, height, state, context, style);
     if (canvas === $("chart")) lastChartSize = { width, height };
-    paintChartAxes(context, layout);
+    paintChartAxes(context, layout, style);
     if (state.rows.length > 1 && layout.plotWidth > 0 && layout.plotHeight > 0) {
-      paintChartSeries(context, layout, state);
-      paintChartCursor(context, layout, state, inspectedDate);
+      paintChartSeries(context, layout, state, style);
+      if (output?.showCursor !== false) {
+        paintChartCursor(context, layout, state, inspectedDate);
+      }
     }
   }
 
@@ -1150,7 +1240,10 @@
   }
 
   window.chartReadout = updateChartReadout;
+  window.chartSeriesDisplayName = chartSeriesDisplayName;
   window.paintChart = paintSharedChart;
+  window.niceAcreageScale = niceAcreageScale;
+  window.chartAxisLayout = chartLayout;
   window.hoverChart = inspectChartPointer;
   window.updateGoToOptions = updateGeographicOptions;
   window.drawL43Boundaries = drawL43Boundaries;

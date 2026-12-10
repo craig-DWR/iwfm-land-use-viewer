@@ -121,18 +121,21 @@
     </details>
     <section id="chart-section" aria-labelledby="chart-heading">
       <div class="chart-section-heading">
-        <h3 id="chart-heading">Land-use history</h3>
+        <h3 id="chart-heading">Land use history</h3>
         <div id="exportcontrols" hidden>
-          <label for="exportscope">Download data
-            <select id="exportscope">
-              <option value="chart">Charted categories</option>
-              <option value="all">All land-use categories</option>
-            </select>
-          </label>
-          <button id="exportcsv" type="button" disabled>Download CSV</button>
-          <button id="exportpng" type="button" disabled>Save chart (PNG)</button>
-          <p class="export-note">CSV dates use interval start (inclusive) and end (exclusive).</p>
-          <p id="exportstatus" role="status"></p>
+          <div class="chart-export-actions">
+            <div id="csv-export-control" class="csv-export-control">
+              <button id="exportcsv" type="button" aria-label="Download chart CSV: choose category scope"
+                aria-controls="csv-scope-options" aria-expanded="false" disabled>⤓ Chart CSV</button>
+              <div id="csv-scope-options" role="group" aria-label="Chart CSV category scope" hidden>
+                <button id="export-chart-csv" type="button" disabled>Charted categories</button>
+                <button id="export-all-csv" type="button" disabled>All land use categories</button>
+              </div>
+            </div>
+            <button id="exportelements" type="button" aria-label="Download element IDs CSV" disabled>⤓ Element IDs CSV</button>
+            <button id="exportpng" type="button" aria-label="Save chart as PNG" disabled>Save PNG</button>
+          </div>
+          <p id="exportstatus" role="status" aria-live="polite"></p>
         </div>
       </div>
       <p id="chart-empty" role="status">Select a map feature to view its land-use history.</p>
@@ -151,6 +154,8 @@
         <p>Percentages use the total acreage of the selected area as the denominator.</p>
         <p>No coverage means the land-use input does not cover that date; 0 is a covered value of zero.</p>
         <p>The map displays values on July 1 of the selected map year. Exact source intervals for the inspected date are listed under Input date details.</p>
+        <p>CSV rows use interval starts inclusive and ends exclusive. Combined series retain their source intervals separately.</p>
+        <p>The chart CSV identifies the selection by its selection identity and element count; the Element IDs CSV lists every member element under the same identity.</p>
       </details>
       <details id="map-date-values" hidden>
         <summary>Map-date category values</summary>

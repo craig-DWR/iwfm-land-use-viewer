@@ -88,47 +88,6 @@ def _replace_legacy_boundary_drawing(html):
 
 _CANVAS_THEME_REPLACEMENTS = (
     (
-        "const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');"
-        "ctx.font='18px system-ui';",
-        "const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');"
-        "ctx.font=tokenFont('export-meta');",
-        "PNG chart metadata font",
-    ),
-    (
-        "ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);"
-        "ctx.fillStyle='#14394a';ctx.font='bold 28px system-ui';"
-        "ctx.fillText(modelTitle()+' · '+info.title,margin,44);",
-        "ctx.fillStyle=tokenColor('chart-background');"
-        "ctx.fillRect(0,0,canvas.width,canvas.height);"
-        "ctx.fillStyle=tokenColor('header-background');"
-        "ctx.font=tokenFont('export-title','bold');"
-        "ctx.fillText(modelTitle()+' · '+info.title,margin,44);",
-        "PNG chart title and background",
-    ),
-    (
-        "ctx.fillStyle='#425965';ctx.font='18px system-ui';"
-        "metaLines.forEach((line,i)=>ctx.fillText(line,margin,80+i*27));",
-        "ctx.fillStyle=tokenColor('secondary-text');"
-        "ctx.font=tokenFont('export-meta');"
-        "metaLines.forEach((line,i)=>ctx.fillText(line,margin,80+i*27));",
-        "PNG chart metadata styling",
-    ),
-    (
-        "ctx.fillStyle='#182836';item.lines.forEach((line,k)=>ctx.fillText(line,x+34,y+k*25))",
-        "ctx.fillStyle=tokenColor('primary-text');"
-        "item.lines.forEach((line,k)=>ctx.fillText(line,x+34,y+k*25))",
-        "PNG chart legend text",
-    ),
-    (
-        "ctx.fillStyle='#49616c';ctx.font='15px system-ui';"
-        "ctx.fillText('IWFM input intervals end at their timestamps; "
-        "the chart does not extrapolate beyond input coverage.',margin,canvas.height-23);",
-        "ctx.fillStyle=tokenColor('secondary-text');ctx.font=tokenFont('export-note');"
-        "ctx.fillText('IWFM input intervals end at their timestamps; "
-        "the chart does not extrapolate beyond input coverage.',margin,canvas.height-23);",
-        "PNG chart note styling",
-    ),
-    (
         "ctx.fillStyle='#edf2f0';ctx.fillRect(0,0,w,h)",
         "ctx.fillStyle=tokenColor('map-background');ctx.fillRect(0,0,w,h)",
         "map canvas background",

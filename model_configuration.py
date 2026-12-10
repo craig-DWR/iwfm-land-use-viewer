@@ -294,7 +294,6 @@ def resolve_configuration(
 CONFIGURED_JS = r"""
 function htmlText(value){return String(value).replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]))}
 function modelTitle(){return manifest.model_configuration?.model_title||'C2VSimFG land use'}
-function exportPrefix(){return manifest.model_configuration?.export_filename_prefix||'C2VSimFG_landuse'}
 function hasSubbasins(){return Object.keys(manifest.subbasins||{}).length>0}
 function zoneConfiguration(){return manifest.model_configuration?.zones||manifest.zone_display||{singular:'Subbasin',plural:'Subbasins',names:{}}}
 function zoneName(id){
@@ -372,9 +371,7 @@ def prepare_template(html):
         "(mode()==='subbasin'?'Subbasin '+d.name:'Subregion '+id)": "(mode()==='subbasin'?zoneTitle(id):'Subregion '+id)",
         "mode()==='subbasin'?'Subbasin '+manifest.subbasins[g.subbasin]": "mode()==='subbasin'?zoneTitle(g.subbasin)",
         '<option value="subbasin">Subbasin</option>': '<option value="subbasin">Zone</option>',
-        "return 'C2VSimFG_landuse_'+info.title": "return exportPrefix()+'_'+info.title",
-        "'Subbasins: '+info.names.join('; '),": "...(hasSubbasins()?[zoneConfiguration().plural+': '+info.names.join('; ')]:[]),",
-        "ctx.fillText('C2VSimFG land use · '+info.title,margin,44)": "ctx.fillText(modelTitle()+' · '+info.title,margin,44)",
+        "$('exportcsv').onclick=exportCsv;$('exportpng').onclick=exportChart;$('exportscope').onchange=()=>syncExportButtons();": "installCsvControls();",
         "${selectionLabel()}": "${htmlText(selectionLabel())}",
     }
     old = "groups['All nonponded crops']=manifest.codes.nonponded||[];groups['Total irrigated agriculture']=[...groups['All nonponded crops'].filter(c=>c!=='ID'),...groups['All rice']];let metric=$('metric');for(const g of ['Total irrigated agriculture','All nonponded crops','All rice','All refuge','Native + riparian vegetation'])metric.add(new Option(g,g));"
@@ -397,11 +394,6 @@ def prepare_template(html):
         html = html.replace(old, new)
     for marker, replacement, expected in (
         ("[g.name]", "[g.id||g.name]", 2),
-        (
-            "({name:manifest.labels[code],codes:[code]})",
-            "({id:code,name:manifest.labels[code],codes:[code]})",
-            1,
-        ),
         ("${g.name}", "${htmlText(g.name)}", 2),
         ("${item.name}", "${htmlText(item.name)}", 1),
     ):

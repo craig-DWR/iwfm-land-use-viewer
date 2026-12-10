@@ -761,11 +761,17 @@ def active_periods_for_year(manifest: dict, year: int) -> dict[str, str]:
 
 
 def geometry_response(connection: sqlite3.Connection) -> list[dict]:
-    """Return element IDs, geographic assignments, and stored vertices for the map."""
+    """Return element IDs, geographic assignments, stored areas, and vertices for the map."""
     return [
-        {"id": element_id, "region": region_id, "subbasin": zone_id, "xy": json.loads(vertices)}
-        for element_id, region_id, zone_id, vertices in connection.execute(
-            "SELECT id,region,subbasin,xy FROM elements"
+        {
+            "id": element_id,
+            "region": region_id,
+            "subbasin": zone_id,
+            "acres": acres,
+            "xy": json.loads(vertices),
+        }
+        for element_id, region_id, zone_id, acres, vertices in connection.execute(
+            "SELECT id,region,subbasin,acres,xy FROM elements"
         )
     ]
 

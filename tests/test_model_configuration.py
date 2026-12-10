@@ -125,13 +125,17 @@ class ConfigurationTests(unittest.TestCase):
         for module in [expanded, naip]:
             self.assertIn("document.querySelector('header h1').textContent=title", module.HTML)
             self.assertIn("document.title=title", module.HTML)
-            self.assertIn("ctx.fillText(modelTitle()", module.HTML)
-            self.assertIn("return exportPrefix()+'_'", module.HTML)
-            self.assertIn("hasSubbasins()?basins.map(zoneName):[]", module.HTML)
+            self.assertIn("chartFigureMetadata(info,state)", module.HTML)
             self.assertIn(
-                "...(hasSubbasins()?[zoneConfiguration().plural+': '+info.names.join('; ')]:[])",
+                "subtitle:`${modelName} · ${version} · "
+                "${figurePeriodText(state.rows[0].date,state.rows.at(-1).date)}`",
                 module.HTML,
             )
+            self.assertIn("'landuse'", module.HTML)
+            self.assertIn("return `${parts.join('_')}.${extension}`", module.HTML)
+            self.assertIn("installCsvControls();", module.HTML)
+            self.assertIn("hasSubbasins()?basins.map(zoneName):[]", module.HTML)
+            self.assertIn("zoneConfiguration().plural", module.HTML)
             self.assertIn("htmlText(selectionLabel())", module.HTML)
 
     def test_small_deck_builds_with_config_and_labels_do_not_change_values(self):

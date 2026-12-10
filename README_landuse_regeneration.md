@@ -292,8 +292,26 @@ reproduction point, not a supported current build path.
 - The standalone exporter preserves all dates and float32 acreage values stored in the snapshot; it does not replace the time series with July 1 samples.
 - Regional totals are calculated from element records in the standalone viewer. Identical acreage vectors are stored once and referenced by compressed indices.
 - Imagery year is independent of land-use year. Historical NAIP choices are fixed-year layers; Latest NAIP is an updating USDA service.
-- CSV export offers charted series or all individual land-use categories. Dates use inclusive starts and exclusive ends, with blank acreage where a source has no input coverage. The Excel-compatible CSV includes selection identity, subregions, subbasins, crop codes, acres, and percentages. Element IDs are included for element selections; regional exports use their regional identity.
-- PNG export includes selection context, units, dates, and the chart legend. Chart colors are tied to categories/groups and stay consistent as visible series change.
+- CSV export offers charted series or all individual land-use categories. Each
+  row represents one category over an inclusive-start, exclusive-end chart
+  interval. Analytical columns come first, followed by selection identity,
+  source-interval detail, and declared dataset/build metadata. Element IDs are
+  included for element selections; regional exports include their geographic
+  identifiers. An unavailable acreage is blank; a covered zero is `0`.
+- CSV numbers retain the precision available to the viewer rather than being
+  rounded for display. Text that could be interpreted as a spreadsheet formula
+  is left unchanged, but triggers a warning and explicit confirmation before
+  download. If opening a flagged CSV in spreadsheet software, import the
+  affected columns as text.
+- Filenames are portable ASCII names containing the declared model and dataset,
+  any distinct configured export prefix, the `landuse` viewer token, selection,
+  export content, and (for chart exports) the chart period.
+- PNG export creates a 1440-pixel-wide technical figure with a minimum height
+  of 1000 pixels; additional legend rows increase its height. It includes the
+  geographic title, model, dataset version, plotted period, selected area,
+  series colors, dataset status, and an interpretation note. The image is
+  painted through the chart's shared renderer without a transient inspection
+  cursor.
 
 ## Quick checks after regenerating
 
@@ -321,9 +339,73 @@ snapshot only to use new ZoneBudget assignments or presentation settings.
 
 Source: https://gis.water.ca.gov/arcgis/rest/services/Geoscientific/i08_B118_CA_GroundwaterBasins/FeatureServer/0 (name records retrieved October 14, 2026; source layer describes basin boundaries current December 9, 2022).
 
-## CSV number formatting (October 15 update)
+## CSV columns and numeric precision
 
-Exported acreage columns (`acres` and `selected_area_acres`) use two decimal places. Percentages use one decimal place. Blank values for missing coverage remain blank. This formatting applies to charted-series and all-category exports for every selection type, in both viewer variants. Values are rounded only when writing the CSV; the embedded input values, aggregation calculations, map and chart data are unchanged. Consequently, displayed rounded components may not sum exactly to a displayed rounded total.
+The chart CSV starts with `interval_start_inclusive`,
+`interval_end_exclusive`, category name and identity, category codes, acres,
+percent of selected area, and coverage status. Later columns provide the
+selection type and name, `selection_identity`, `selected_element_count`,
+subregion and zone identifiers, source intervals, dataset declaration, viewer
+coverage, and available software/configuration metadata. Combined chart groups
+remain identified as groups; their source intervals are listed separately in
+the `source_interval_details_json` column. Selected element IDs are not
+repeated on every chart row.
+
+The Element IDs CSV is the authoritative membership record for a selection. It
+has one row per selected element, sorted by element ID, with
+`selection_identity`, `element_id`, `subregion_id`, the element's zone type,
+ID, name and `zone_assignment_status` (`assigned`, `unassigned`, or
+`zones_not_configured`), the stored element area, and the same selection and
+dataset metadata. It has no date columns and its filename has no period.
+
+`selection_identity` joins the two files. It has the form
+`<selection type>:<ID>|elements:<count>|fnv1a64:<16 hexadecimal digits>`, or
+`elements|elements:<count>|fnv1a64:...` for multi-element selections. The hash
+is a 64-bit FNV-1a value over the dataset ID, selection type and key, and the
+sorted unique element IDs, so it does not depend on selection order, chart
+dates, or category scope. It is a compact matching label, not a cryptographic
+or collision-proof identifier; use the Element IDs CSV to confirm membership.
+If the viewer cannot reconcile the mapped members with the reported selection
+count, both exports stop with an error rather than writing partial membership.
+
+Numeric values use the shortest decimal representation that round-trips to the
+viewer value. This preserves the precision available from the snapshot,
+including decoded float32 acreage values; it does not add precision that the
+stored values do not contain. `coverage_status` distinguishes `covered_zero`
+from `unavailable`, and unavailable acreage is blank. The percentage uses the
+selected-area denominator and is serialized from the unrounded values.
+
+CSV text fields are quoted, but quoting does not prevent spreadsheet formula
+interpretation. If a text value begins with a formula-risk character, the
+viewer identifies the affected columns and asks before creating the file.
+Confirmation preserves the original text; cancellation creates no download.
+Import potentially flagged columns as text when opening the file in spreadsheet
+software.
+
+Filenames include the declared model and dataset, the canonical `landuse`
+viewer token, geographic selection, export content (charted categories, all
+categories, element IDs, or technical figure), and, for chart exports, the
+chart period. Zone selections use the configured zone term, ID, and name, for
+example `subbasin-42-kings-5-022-08`; selections of more than ten elements use
+the count and the first 12 digits of the selection hash. A configured
+`export_filename_prefix` remains a leading custom-name component when it adds
+information. A prefix whose words are all model, dataset, or viewer words (for
+example the legacy `C2VSimFG_v1_5_landuse`) is omitted because the canonical
+fields already state it. Unsafe characters are replaced with hyphens; names use
+lowercase ASCII.
+
+PNG figures are 1440 pixels wide and at least 1000 pixels high. Long legends
+increase the height and use multiple columns where space permits. The figure
+contains a geographic title, the declared model, dataset version and plotted
+period (month wording when the period starts and ends on month boundaries),
+the selected area, a rounded acreage axis, and every plotted category. When
+plotted series begin or end on different dates, a note states those dates. The
+footer records the declared dataset status, distinguishes unavailable coverage
+from covered zero, and gives the export date. The map date is not included
+because the figure shows the chart period. Source coverage remains independent;
+the figure does not imply a shared endpoint or extrapolate values. It uses the
+same chart painter and category colors as the viewer, without exporting a
+temporary tooltip or cursor.
 
 ## Navigation fix October 29 2026
 

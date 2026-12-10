@@ -119,12 +119,24 @@ class BackendApiResponseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "No nonponded input coverage for 1981-07-01"):
             active_periods_for_year(self.manifest, 1981)
 
-    def test_geometry_response_preserves_ids_and_coordinate_order(self):
+    def test_geometry_response_preserves_ids_stored_areas_and_coordinate_order(self):
         self.assertEqual(
             geometry_response(self.connection),
             [
-                {"id": 1, "region": 10, "subbasin": 7, "xy": [[0, 0], [1, 0], [0, 1]]},
-                {"id": 2, "region": 10, "subbasin": -99, "xy": [[1, 0], [2, 0], [1, 1]]},
+                {
+                    "id": 1,
+                    "region": 10,
+                    "subbasin": 7,
+                    "acres": 2.0,
+                    "xy": [[0, 0], [1, 0], [0, 1]],
+                },
+                {
+                    "id": 2,
+                    "region": 10,
+                    "subbasin": -99,
+                    "acres": 3.0,
+                    "xy": [[1, 0], [2, 0], [1, 1]],
+                },
             ],
         )
 

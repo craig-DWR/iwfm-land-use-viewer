@@ -214,8 +214,10 @@ In your copied settings:
   file in a folder.
 - Check the [compatibility checklist](#a-different-iwfm-model), coordinates,
   units, and crop definitions against the updated model's files and documentation.
-- In the presentation file, update `model_title` and `export_filename_prefix`
-  so, for example, a v2.0 viewer and its downloads are not labeled v1.5.
+- In the presentation file, update `model_title` for the new model and use
+  `export_filename_prefix` only when a distinct custom filename label is
+  useful. Downloads always retain the canonical `landuse` viewer token, and a
+  prefix that only repeats the model, dataset, and `landuse` words is omitted.
 - Choose a new `output_html` filename.
 - If you use zones, verify the zone file's element assignments and its
   zone-number-to-name mapping; see [Decide whether to add zones](#decide-whether-to-add-zones).
@@ -410,8 +412,15 @@ that when sharing it.
   simulation `BDT` or a verified `coverage_start` at or before that January 1.
 - Acres sum over the selection. Percentages use its model-element area, not the
   sum of the displayed crops. Missing input coverage stays distinct from zero.
-- CSV can contain charted groups or all categories, including selection identity,
-  intervals, acres, and percentages. PNG saves the chart, context, and legend.
+- Chart CSV can contain charted groups or all categories, with interval and
+  coverage status, a compact `selection_identity`, the selected element count,
+  source intervals, and declared metadata. The separate Element IDs CSV lists
+  each selected element once, with its subregion, zone assignment, and area,
+  under the same `selection_identity`. Numeric values retain available
+  precision; spreadsheet formula-risk text is confirmed before download. PNG
+  saves a 1440-pixel-wide technical figure with a geographic title, model,
+  dataset, plotted period, selected area, legend, and dataset status. See the [regeneration guide](README_landuse_regeneration.md#csv-columns-and-numeric-precision)
+  for columns, precision, selection identity, and file naming.
 - Historical NAIP choices are independent of land use dates. Latest NAIP and the
   current USGS basemap are updating services, not fixed historical archives.
 

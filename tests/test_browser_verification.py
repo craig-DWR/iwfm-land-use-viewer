@@ -563,7 +563,7 @@ _BROWSER_PROBE = r"""
       $('legend').innerHTML.slice(0,300));
     check('legend table retains duplicate series with category IDs',
       legendRows().map(row=>row[0]).join('|')===
-        'date|Shared Category IDs nonponded:GR|Shared Category IDs nonponded:OR'&&
+        'date|Shared (nonponded:GR)|Shared (nonponded:OR)'&&
       legendRows().map(row=>row[1]).join(',')==='33,22,11'&&
       chartState.groupsNow.map(group=>group.id).join('|')===
         'nonponded:OR|nonponded:GR|nonponded:AL',
@@ -719,13 +719,14 @@ _BROWSER_PROBE = r"""
     const axisCanvas=$('chart');
     const originalChartWidth=axisCanvas.style.width;
     const axisContext=axisCanvas.getContext('2d');
-    const originalFillText=axisContext.fillText;
+    const originalAxisFillText=axisContext.fillText;
     let capturedTicks=[];
     let capturedAcreageLabels=[];
     axisContext.fillText=function(text,x,y,...rest){
-      if(/^\d{4}$/.test(String(text)))capturedTicks.push({text:String(text),x});
+      if(/^\d{4}$/.test(String(text)))capturedTicks.push({text:String(text),x,
+        half:this.measureText(String(text)).width/2});
       if(String(text).includes('0.00'))capturedAcreageLabels.push(String(text));
-      return originalFillText.call(this,text,x,y,...rest);
+      return originalAxisFillText.call(this,text,x,y,...rest);
     };
     for(const width of [240,372]){
       axisCanvas.style.width=`${width}px`;
@@ -737,13 +738,17 @@ _BROWSER_PROBE = r"""
         positions.length>=2&&positions.every((position,index)=>
           index===0||position-positions[index-1]>=36),
         capturedTicks);
+      check(`year tick labels stay within the ${width}px canvas`,
+        (width===240||capturedTicks.at(-1)?.text==='2024')&&
+        capturedTicks.every(tick=>tick.x-tick.half>=0&&tick.x+tick.half<=width),
+        JSON.stringify(capturedTicks));
       if(width===240)check('small positive acreage receives distinguishable tick precision',
         capturedAcreageLabels.includes('0.002')&&
         capturedAcreageLabels.includes('0.004')&&
         !capturedAcreageLabels.includes('0.0'),
         capturedAcreageLabels);
     }
-    axisContext.fillText=originalFillText;
+    axisContext.fillText=originalAxisFillText;
     axisCanvas.style.width=originalChartWidth;
     chartState.groupsNow=axisGroups;
     chartState.rows=axisRows;
@@ -792,16 +797,20 @@ _BROWSER_PROBE = r"""
       resizedClientHeight*(window.devicePixelRatio||1));
     $('chart').style.height=`${resizedStyleHeight}px`;
     window.dispatchEvent(new Event('resize'));
+    const hasTooltipReadout=()=> $('charttip').dataset.mode==='values'
+      ? $('charttip').querySelectorAll('.chart-tip-row').length===chartState.groupsNow.length
+      : $('charttip').dataset.mode==='summary'&&
+        $('charttip').textContent.includes('values below chart');
     const expectedTooltipDate=new Date('2019-10-01T00:00:00Z').toLocaleDateString(
       'en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
     await waitFor(()=> $('chart').clientHeight===resizedClientHeight&&
       $('chart').height===resizedCanvasHeight&&
       $('chart').dataset.inspectionDate==='2019-10-01'&&
-      $('charttip').dataset.mode==='values','chart resize inspection state');
+      hasTooltipReadout(),'chart resize inspection state');
     check('chart resize preserves the inspected date, tooltip, and value readout',
       $('chart').dataset.inspectionDate==='2019-10-01'&&
       $('chart').height===resizedCanvasHeight&&
-      $('charttip').dataset.mode==='values'&&
+      hasTooltipReadout()&&
       $('legend').textContent.startsWith('Inspected date:')&&
       $('charttip').querySelector('.chart-tip-date')?.textContent
         .startsWith(expectedTooltipDate),
@@ -1005,30 +1014,265 @@ _BROWSER_PROBE = r"""
 
     $('nonpondedgroup').checked=false;
     renderDetail();
-    $('exportscope').value='charted';
     const originalCreate=URL.createObjectURL;
     const originalRevoke=URL.revokeObjectURL;
     const originalClick=HTMLAnchorElement.prototype.click;
     URL.createObjectURL=blob=>{window.__downloadBlob=blob;return 'blob:l41-test'};
     URL.revokeObjectURL=()=>{};
     HTMLAnchorElement.prototype.click=function(){window.__downloadName=this.download};
-    exportCsv();
+    $('exportcsv').click();
+    check('CSV scope control exposes accessible keyboard-operable choices',
+      $('exportcsv').getAttribute('aria-expanded')==='true'&&
+      !$('csv-scope-options').hidden&&
+      document.activeElement===$('export-chart-csv')&&
+      $('csv-scope-options').getAttribute('role')==='group',
+      `${$('exportcsv').getAttribute('aria-expanded')}/${document.activeElement?.id}`);
+    const menuTargets=['export-chart-csv','export-all-csv'].map(id=>{
+      const option=$(id),rect=option.getBoundingClientRect();
+      const hit=document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2);
+      const panel=$('detail').getBoundingClientRect();
+      return {
+        id,
+        hit:hit?.id,
+        withinPanel:rect.left>=panel.left&&rect.right<=panel.right&&
+          rect.top>=panel.top&&rect.bottom<=panel.bottom,
+        withinViewport:rect.left>=0&&rect.right<=innerWidth&&
+          rect.top>=0&&rect.bottom<=innerHeight
+      };
+    });
+    check('rendered CSV options are fully visible and receive pointer hit tests',
+      menuTargets.every(target=>target.hit===target.id&&target.withinPanel&&
+        target.withinViewport),
+      JSON.stringify(menuTargets));
+    document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+    check('Escape closes the CSV menu and restores focus',
+      $('csv-scope-options').hidden&&$('exportcsv').getAttribute('aria-expanded')==='false'&&
+        document.activeElement===$('exportcsv'),
+      document.activeElement?.id);
+    $('exportcsv').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+    check('keyboard activation opens the menu and focuses its first option',
+      !$('csv-scope-options').hidden&&document.activeElement===$('export-chart-csv'),
+      document.activeElement?.id);
+    document.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));
+    check('outside pointer closes the menu without leaving it expanded',
+      $('csv-scope-options').hidden&&$('exportcsv').getAttribute('aria-expanded')==='false',
+      $('exportcsv').getAttribute('aria-expanded'));
+    $('exportcsv').click();
+    $('export-chart-csv').click();
     const csv=await window.__downloadBlob.text();
     const csvRows=parseCsv(csv),csvHeader=csvRows[0];
     const codeColumn=csvHeader.indexOf('category_codes');
     const acreageColumn=csvHeader.indexOf('acres');
     const intervalColumn=csvHeader.indexOf('interval_start_inclusive');
+    const firstCsvRow=csvRows[1];
+    const analyticalColumns=csvHeader.slice(0,8).join('|');
+    const expectedAnalyticalColumns=[
+      'interval_start_inclusive','interval_end_exclusive','category_name',
+      'series_identity','category_codes','acres',
+      'percent_of_selected_area_percent','coverage_status'
+    ].join('|');
+    const hasDeclaredMetadata=
+      firstCsvRow[csvHeader.indexOf('model_name')]==='Fixture <img src=x onerror=window.__xss=true> & "declared"' &&
+      firstCsvRow[csvHeader.indexOf('dataset_id')]==='browser-fixture' &&
+      firstCsvRow[csvHeader.indexOf('dataset_declaration_schema_version')]==='1';
+    check('CSV is analytical-first and carries declared and selection metadata',
+      analyticalColumns===expectedAnalyticalColumns&&hasDeclaredMetadata&&
+      firstCsvRow[csvHeader.indexOf('selection_type')]==='element'&&
+      firstCsvRow[csvHeader.indexOf('export_scope')]==='charted_categories',
+      JSON.stringify({columns:csvHeader.slice(0,8),firstCsvRow}));
     const firstInterval=new Map(csvRows.slice(1)
       .filter(row=>row[intervalColumn]==='2019-01-01')
       .map(row=>[row[codeColumn],Number(row[acreageColumn])]));
     check('charted CSV retains duplicate-label categories and values',
-      window.__downloadName.endsWith('charted_categories.csv')&&
+      window.__downloadName.includes('_charted-categories_')&&
+      window.__downloadName.startsWith('l41-test_')&&
+      window.__downloadName.includes('_landuse_')&&
       firstInterval.get('nonponded:OR')===11&&
       firstInterval.get('nonponded:GR')===22&&
-      firstInterval.get('nonponded:AL')===33,
-      [...firstInterval]);
+      firstInterval.get('nonponded:AL')===33&&
+      $('csv-scope-options').hidden&&
+      document.activeElement===$('exportcsv'),
+      JSON.stringify([...firstInterval]));
+    const exportedInfo=selectedGeography();
+    const identityColumn=csvHeader.indexOf('selection_identity');
+    const countColumn=csvHeader.indexOf('selected_element_count');
+    check('analytical CSV states a compact selection identity instead of repeated element IDs',
+      !csvHeader.includes('element_ids')&&identityColumn>=0&&countColumn>=0&&
+      csvRows.slice(1).every(row=>row[identityColumn]===exportedInfo.identity.text&&
+        row[countColumn]===String(exportedInfo.members.length))&&
+      /^element:\d+\|elements:1\|fnv1a64:[0-9a-f]{16}$/.test(exportedInfo.identity.text),
+      JSON.stringify({header:csvHeader,identity:exportedInfo.identity}));
+    const orderedIdentity=selectionIdentity('elements',null,[2,1,2]);
+    check('selection identity ignores member order and duplicates but distinguishes scope',
+      orderedIdentity.text===selectionIdentity('elements',null,[1,2]).text&&
+      orderedIdentity.text.startsWith('elements|elements:2|fnv1a64:')&&
+      selectionIdentity('subbasin',1,[1,2]).text.startsWith('subbasin:1|elements:2|')&&
+      selectionIdentity('subbasin',1,[1,2]).hash!==orderedIdentity.hash&&
+      selectionIdentity('region',1,[1,2]).hash!==orderedIdentity.hash&&
+      fnv1a64('')==='cbf29ce484222325'&&fnv1a64('a')==='af63dc4c8601ec8c',
+      JSON.stringify({orderedIdentity,zone:selectionIdentity('subbasin',1,[1,2])}));
+    window.__downloadBlob=null;
+    $('exportelements').click();
+    const elementRows=parseCsv(await window.__downloadBlob.text());
+    const elementHeader=elementRows[0];
+    const elementCell=(row,name)=>row[elementHeader.indexOf(name)];
+    check('Element IDs CSV lists each selected element once with the analytical identity',
+      elementHeader.slice(0,4).join('|')==='selection_identity|element_id|subregion_id|zone_type'&&
+      elementRows.length-1===exportedInfo.members.length&&
+      elementRows.slice(1).every(row=>elementCell(row,'selection_identity')===exportedInfo.identity.text&&
+        elementCell(row,'selected_element_count')===String(exportedInfo.members.length)&&
+        elementCell(row,'export_content')==='element_membership'&&
+        elementCell(row,'zone_assignment_status')==='assigned'&&
+        elementCell(row,'zone_name')==='Fixture zone (5-022.11)')&&
+      elementRows.slice(1).map(row=>elementCell(row,'element_id')).join(',')===
+        exportedInfo.members.map(element=>element.id).join(',')&&
+      window.__downloadName.includes('_element-ids')&&
+      !/_\d{4}-\d{2}-\d{2}-to-/.test(window.__downloadName)&&
+      $('exportstatus').textContent.includes('element IDs'),
+      JSON.stringify({name:window.__downloadName,rows:elementRows}));
+    const originalSubbasins=manifest.subbasins;
+    const assignmentElement={...geometry[0]};
+    const assigned=zoneAssignment(assignmentElement).zone_assignment_status;
+    assignmentElement.subbasin=-99;
+    const unassigned=zoneAssignment(assignmentElement).zone_assignment_status;
+    assignmentElement.subbasin=null;
+    const missing=zoneAssignment(assignmentElement);
+    manifest.subbasins={};
+    const unconfigured=zoneAssignment(geometry[0]);
+    manifest.subbasins=originalSubbasins;
+    check('element membership distinguishes assigned, unassigned and unconfigured zones',
+      assigned==='assigned'&&unassigned==='unassigned'&&
+      missing.zone_assignment_status==='unassigned'&&missing.zone_id===''&&
+      unconfigured.zone_assignment_status==='zones_not_configured'&&
+      unconfigured.zone_type===''&&unconfigured.zone_id==='',
+      JSON.stringify({assigned,unassigned,missing,unconfigured}));
+    const membershipData={...selectedData,
+      ids:[...exportedInfo.members.map(element=>element.id),999]};
+    check('membership count disagreement blocks exports instead of writing partial membership',
+      selectedMembers(membershipData).error?.includes('membership mismatch')===true,
+      selectedMembers(membershipData).error);
+    const originalPrefix=manifest.model_configuration.export_filename_prefix;
+    const originalDataset=manifest.dataset;
+    manifest.model_configuration.export_filename_prefix='C2VSimFG_v1_5_landuse';
+    manifest.dataset={...originalDataset,model:'C2VSimFG',
+      dataset_id:'c2vsimfg-v1.5-regression-reference'};
+    const legacyName=exportFilename(exportedInfo,'element_ids','csv');
+    manifest.model_configuration.export_filename_prefix='Basin_Study_2026';
+    const customName=exportFilename(exportedInfo,'element_ids','csv');
+    manifest.model_configuration.export_filename_prefix=originalPrefix;
+    manifest.dataset=originalDataset;
+    check('redundant legacy filename prefixes are omitted while distinct prefixes remain',
+      legacyName.startsWith('c2vsimfg_c2vsimfg-v1-5-regression-reference_landuse_')&&
+      customName.startsWith('basin-study-2026_c2vsimfg_'),
+      JSON.stringify({legacyName,customName}));
+    const filenameRows=[{date:'2019-01-01'},{date:'2020-01-01'}];
+    const sharedSubbasin={
+      type:'subbasin',selectionId:42,title:'Shared',elementIds:[1],regions:[5]
+    };
+    const firstSubbasin=exportFilename(
+      sharedSubbasin,'charted_categories','csv',filenameRows
+    );
+    const secondSubbasin=exportFilename(
+      {...sharedSubbasin,selectionId:43},'charted_categories','csv',filenameRows
+    );
+    const longElementIds=Array.from({length:500},(_,index)=>index+1);
+    const longSelection=exportFilename(
+      {type:'elements',elementIds:longElementIds},
+      'charted_categories','csv',filenameRows
+    );
+    const reorderedLongSelection=exportFilename(
+      {type:'elements',elementIds:[...longElementIds].reverse()},
+      'charted_categories','csv',filenameRows
+    );
+    check('filenames preserve duplicate-name geography IDs and stable long selections',
+      firstSubbasin!==secondSubbasin&&longSelection===reorderedLongSelection&&
+        /_elements-500-[0-9a-f]{12}_/.test(longSelection)&&longSelection.length<220&&
+        firstSubbasin.includes('_test-zone-42_'),
+      JSON.stringify({firstSubbasin,secondSubbasin,longSelection}));
+    const preciseRecord={...selectedData.series.nonponded[0],
+      values:[...selectedData.series.nonponded[0].values]};
+    preciseRecord.values[manifest.codes.nonponded.indexOf('nonponded:OR')]=Math.fround(0.1);
+    const preciseData={...selectedData,series:{...selectedData.series,
+      nonponded:[preciseRecord,...selectedData.series.nonponded.slice(1)]}};
+    const preciseResult=makeSeriesCsv(preciseData,[{
+      id:'nonponded:OR',name:'Shared',codes:['nonponded:OR']
+    }],selectedGeography(),'charted_categories');
+    const preciseRows=parseCsv(preciseResult.text);
+    const preciseRow=preciseRows.find(row=>
+      row[preciseRows[0].indexOf('interval_start_inclusive')]==='2019-01-01');
+    const preciseValue=preciseRow?.[preciseRows[0].indexOf('acres')];
+    check('CSV serializes available float32 acreage precision without decimal rounding',
+      preciseValue===String(Math.fround(0.1)),preciseValue);
+    const combinedRows=parseCsv(makeSeriesCsv(selectedData,[{
+      id:'group:ag',name:'Combined',codes:['nonponded:OR','nonponded:GR']
+    }],selectedGeography(),'charted_categories').text);
+    const combinedIdentityColumn=combinedRows[0].indexOf('series_identity');
+    check('combined CSV series identity preserves its configured namespace',
+      combinedRows.length>1&&combinedRows.slice(1).every(row=>
+        row[combinedIdentityColumn]==='group:ag'&&
+        !row[combinedIdentityColumn].startsWith('group:group:')),
+      combinedRows.slice(1).map(row=>row[combinedIdentityColumn]));
+    const originalConfirm=window.confirm;
+    const originalSelectedGeography=selectedGeography;
+    const formulaRiskValues=[
+      '=1','+1','-1','@SUM','＝1','＋1','－1','＠SUM',
+      '\t','\r','\n','\t=1','\r=1','\n=1',' \t=1','\uFEFF@SUM','\u200B=1',
+      ' \t',' \n',' \r','\u200B\t'
+    ];
+    const formulaRiskResults=formulaRiskValues.map(value=>
+      csvFormulaRisks([{category_name:value}]).columns.includes('category_name')
+    );
+    const harmlessRisk=csvFormulaRisks([{
+      category_name:'North, "Canal"\nDistrict',
+      selection_name:'Canal district',
+      acres:-4
+    }]);
+    check('formula-risk detection covers ASCII, full-width, tabs, line breaks and invisible prefixes',
+      formulaRiskResults.every(Boolean)&&harmlessRisk.count===0,
+      JSON.stringify({formulaRiskValues,formulaRiskResults,harmlessRisk}));
+    selectedGeography=()=>({...originalSelectedGeography(),title:'=Selection label'});
+    let formulaWarning='';
+    manifest.labels['nonponded:OR']='=1+1';
+    renderDetail();
+    window.__downloadBlob=null;
+    window.confirm=message=>{formulaWarning=message;return false};
+    $('exportcsv').click();
+    $('export-all-csv').click();
+    check('formula-risk CSV is canceled without modifying or downloading values',
+      formulaWarning.includes('spreadsheet software')&&
+      formulaWarning.includes('category_name')&&
+      formulaWarning.includes('selection_name')&&
+      window.__downloadBlob===null&&
+      $('exportstatus').textContent.includes('canceled'),
+      formulaWarning);
+    window.confirm=()=>true;
+    $('exportcsv').click();
+    $('export-all-csv').click();
+    const formulaRows=parseCsv(await window.__downloadBlob.text());
+    const formulaHeader=formulaRows[0];
+    check('confirmed formula-risk CSV preserves source text and uses a portable name',
+      formulaRows.some(row=>
+        row[formulaHeader.indexOf('category_name')]==='=1+1'&&
+        row[formulaHeader.indexOf('selection_name')]==='=Selection label')&&
+      /^[a-z0-9-]+(?:_[a-z0-9-]+)*\.csv$/.test(window.__downloadName)&&
+      window.__downloadName.includes('_landuse_')&&
+      window.__downloadName.includes('_all-categories_'),
+      `${window.__downloadName}/${formulaRows.find(row=>
+        row[formulaHeader.indexOf('category_name')]==='=1+1')?.[formulaHeader.indexOf('category_name')]}`);
+    window.confirm=originalConfirm;
+    selectedGeography=originalSelectedGeography;
+    manifest.labels['nonponded:OR']='constructor';
+    renderDetail();
+    manifest.labels['nonponded:OR']='Shared';
+    manifest.labels['nonponded:GR']='Shared';
+    renderDetail();
     const originalFillRect=CanvasRenderingContext2D.prototype.fillRect;
+    const originalFillText=CanvasRenderingContext2D.prototype.fillText;
+    const originalPaint=paintChart;
     let sharedExportBackground=false;
+    let paintedPlot;
+    const figureText=[];
+    const figureFonts=new Set();
     CanvasRenderingContext2D.prototype.fillRect=function(...args){
       originalFillRect.apply(this,args);
       if(this.canvas!==$('chart')&&this.canvas!==$('map')&&
@@ -1037,19 +1281,78 @@ _BROWSER_PROBE = r"""
         if(background==='245,230,215')sharedExportBackground=true;
       }
     };
+    CanvasRenderingContext2D.prototype.fillText=function(text,...args){
+      if(this.canvas.width>=1200){
+        figureText.push(String(text));
+        figureFonts.add(this.font);
+      }
+      return originalFillText.call(this,text,...args);
+    };
+    paintChart=(hover,output)=>{
+      if(output)paintedPlot={hover,state:output.state,style:output.style};
+      return originalPaint(hover,output);
+    };
     try{
       await exportChart();
     }finally{
       CanvasRenderingContext2D.prototype.fillRect=originalFillRect;
+      CanvasRenderingContext2D.prototype.fillText=originalFillText;
+      paintChart=originalPaint;
     }
     const png=window.__downloadBlob;
     const pngBytes=new Uint8Array(await png.arrayBuffer());
+    const pngHeader=new DataView(
+      pngBytes.buffer,pngBytes.byteOffset,pngBytes.byteLength
+    );
+    const figureStyles=[...figureFonts];
     check('PNG chart export produces image bytes',
       png.type==='image/png'&&pngBytes.length>100&&
       [137,80,78,71].every((byte,index)=>pngBytes[index]===byte),
       `${png.type}, ${pngBytes.length} bytes`);
     check('PNG chart export uses the shared tokenized plot painter',
-      sharedExportBackground,sharedExportBackground);
+      sharedExportBackground&&paintedPlot?.hover===null&&
+        paintedPlot.state===chartState&&
+        paintedPlot.style.tickFont.startsWith('17px')&&
+        paintedPlot.style.axisTitleFont.startsWith('19px')&&
+        paintedPlot.style.seriesLineWidth===tokenNumber('chart-series-width')*1.5,
+      JSON.stringify({sharedExportBackground,paintedPlot,figureStyles}));
+    check('PNG figure uses export typography, a complete legend, and inclusive/exclusive dates',
+      pngHeader.getUint32(16)===1440&&pngHeader.getUint32(20)>=1000&&
+        figureStyles.some(font=>font.includes('30px'))&&
+        figureStyles.some(font=>font.startsWith('20px'))&&
+        figureStyles.some(font=>font.startsWith('19px'))&&
+        figureStyles.some(font=>font.startsWith('17px'))&&
+        figureStyles.some(font=>font.startsWith('15px'))&&
+        figureText.some(text=>text.startsWith('Land use history — '))&&
+        figureText.some(text=>text.includes('January 2019–September 2020'))&&
+        figureText.some(text=>text.includes('Synthetic owner declaration'))&&
+        figureText.some(text=>text.includes(
+          'Gaps mark unavailable input coverage, which is distinct from a covered zero.'
+        ))&&
+        !figureText.some(text=>text.includes('Map date')||text==='Chart series')&&
+        figureText.includes('Shared (nonponded:OR)')&&
+        figureText.includes('Shared (nonponded:GR)'),
+      JSON.stringify({dimensions:[pngHeader.getUint32(16),pngHeader.getUint32(20)],
+        figureText,figureStyles}));
+    const scales=[0,0.004,137,222214,1000000].map(value=>window.niceAcreageScale([value]));
+    check('acreage axis uses readable rounded maxima with four to six intervals',
+      JSON.stringify(scales[0])===JSON.stringify({maximum:1,step:0.25,intervals:4})&&
+      scales[3].maximum===250000&&scales[3].step===50000&&
+      scales.slice(1).every(scale=>scale.intervals>=4&&scale.intervals<=6)&&
+      scales.slice(1).every((scale,index)=>scale.maximum>=[0.004,137,222214,1000000][index]),
+      JSON.stringify(scales));
+    const planCanvas=document.createElement('canvas');
+    planCanvas.width=1440;planCanvas.height=100;
+    const planContext=planCanvas.getContext('2d');
+    const plan=planTechnicalFigure(planContext,
+      chartFigureMetadata(selectedGeography(),chartState),chartState.groupsNow);
+    const planBlocks=['title','subtitle','context','legend','plot','footer']
+      .map(name=>({name,top:plan[name].top,bottom:plan[name].bottom}));
+    check('technical figure blocks are measured and do not overlap',
+      planBlocks.every((block,index)=>block.bottom>=block.top&&
+        (index===0||block.top>=planBlocks[index-1].bottom))&&
+      plan.height>=planBlocks.at(-1).bottom,
+      JSON.stringify({height:plan.height,planBlocks}));
     URL.createObjectURL=originalCreate;
     URL.revokeObjectURL=originalRevoke;
     HTMLAnchorElement.prototype.click=originalClick;
@@ -1213,8 +1516,8 @@ _UNCONFIGURED_BROWSER_PROBE = r"""
       URL.createObjectURL=blob=>{window.__downloadBlob=blob;return 'blob:l41-unconfigured'};
       URL.revokeObjectURL=()=>{};
       HTMLAnchorElement.prototype.click=function(){window.__downloadName=this.download};
-      $('exportscope').value='charted';
-      await exportCsv();
+      $('exportcsv').click();
+      $('export-chart-csv').click();
       const csvRows=parseCsv(await window.__downloadBlob.text());
       const header=csvRows[0];
       const codeColumn=header.indexOf('category_codes');
@@ -1228,7 +1531,8 @@ _UNCONFIGURED_BROWSER_PROBE = r"""
       check('unconfigured CSV export preserves category and year values',
         latestInterval.get('U')?.[0]===14&&
         latestInterval.get('U')?.[1]==='1993-10-01'&&
-        window.__downloadName.endsWith('charted_categories.csv'),
+        window.__downloadName.includes('_landuse_')&&
+        window.__downloadName.includes('_charted-categories_'),
         JSON.stringify({name:window.__downloadName,header,csvRows,latest:[...latestInterval]}));
     }finally{
       URL.createObjectURL=originalCreate;
@@ -1359,6 +1663,61 @@ _LAYOUT_BROWSER_PROBE = r"""
       clientY:canvas.getBoundingClientRect().top+y
     }));
     await waitFor(()=>selectedData&&chartState,'layout chart selection');
+    await waitFor(()=>$('exportcontrols').hidden===false&&
+      $('exportcsv').disabled===false,'CSV control readiness');
+    $('exportcontrols').scrollIntoView({block:'end',inline:'nearest'});
+    $('exportcsv').click();
+    const csvMenuTargets=['export-chart-csv','export-all-csv'].map(id=>{
+      const option=$(id),rect=option.getBoundingClientRect();
+      const hit=document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2);
+      return {
+        id,
+        hit:hit?.id,
+        withinViewport:rect.left>=0&&rect.right<=innerWidth&&
+          rect.top>=0&&rect.bottom<=innerHeight
+      };
+    });
+    metrics.csvMenu={placement:$('csv-scope-options').dataset.placement,
+      targets:csvMenuTargets};
+    check('CSV menu remains visible and pointer-hit-testable at the responsive panel edge',
+      !$('csv-scope-options').hidden&&
+        csvMenuTargets.every(target=>target.hit===target.id&&target.withinViewport),
+      JSON.stringify(metrics.csvMenu));
+    const detailPanel=$('detail');
+    if(detailPanel.scrollHeight>detailPanel.clientHeight){
+      detailPanel.scrollTop=Math.min(
+        detailPanel.scrollHeight-detailPanel.clientHeight,
+        detailPanel.scrollTop+1
+      );
+    }else{
+      window.scrollTo(0,window.scrollY+1);
+    }
+    document.dispatchEvent(new Event('scroll'));
+    window.dispatchEvent(new Event('resize'));
+    const resizedCsvMenu=['export-chart-csv','export-all-csv'].every(id=>{
+      const option=$(id),rect=option.getBoundingClientRect();
+      return rect.left>=0&&rect.right<=innerWidth&&
+        rect.top>=0&&rect.bottom<=innerHeight&&
+        document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2)?.id===id;
+    });
+    check('open CSV menu repositions on viewport changes without losing hit targets',
+      resizedCsvMenu,resizedCsvMenu);
+    document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+    check('responsive CSV menu closes with Escape and restores trigger focus',
+      $('csv-scope-options').hidden&&document.activeElement===$('exportcsv'),
+      document.activeElement?.id);
+    const exportButtons=['exportcsv','exportelements','exportpng'].map(id=>{
+      $(id).scrollIntoView({block:'nearest',inline:'nearest'});
+      const rect=$(id).getBoundingClientRect(),panel=$('detail').getBoundingClientRect();
+      return {id,hit:document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2)?.id,
+        withinPanel:rect.left>=panel.left-1&&rect.right<=panel.right+1,
+        width:rect.width};
+    });
+    metrics.exportButtons=exportButtons;
+    check('chart CSV, element IDs and PNG actions remain visible pointer targets',
+      exportButtons.every(button=>button.hit===button.id&&button.withinPanel&&button.width>=40),
+      JSON.stringify(exportButtons));
+    window.scrollTo(0,0);
     const chart=box('chart');
     metrics.chart=chart;
     check('chart has a usable rendered size',chart.width>=240&&chart.height>=150,
@@ -1586,10 +1945,13 @@ _RESTRICTED_COVERAGE_PROBE = r"""
       return originalPaint(hover,output);
     };
     try{
-      for(const scope of ['chart','all']){
-        $('exportscope').value=scope;
-        $('exportscope').dispatchEvent(new Event('change'));
+      for(const [scope,button] of [
+        ['charted_categories','export-chart-csv'],
+        ['all_categories','export-all-csv']
+      ]){
+        downloaded=null;
         $('exportcsv').click();
+        $(button).click();
         const [header,...rows]=parseCsv(await downloaded.blob.text());
         const index=name=>header.indexOf(name);
         const start=index('interval_start_inclusive'),end=index('interval_end_exclusive');
@@ -1599,14 +1961,21 @@ _RESTRICTED_COVERAGE_PROBE = r"""
         check(`CSV ${scope} scope preserves endpoints, known acres, and coverage distinctions`,
           rows[0][start]==='1991-01-01'&&rows.at(-1)[end]===final&&
           rows.every(row=>row[start]<row[end]&&row[start]>='1991-01-01'&&row[end]<=final)&&
-          cell('1991-01-01','V')==='0.00'&&
-          (scope==='chart'?cell('1991-01-01','P;N')==='282.00':
-            cell('1991-01-01','P')==='41.00'&&cell('1991-01-01','N')==='241.00')&&
-          (!startOnly||(scope==='chart'?cell('1994-01-01','V')===''&&
+          cell('1991-01-01','V')==='0'&&
+          (scope==='charted_categories'?cell('1991-01-01','P;N')==='282':
+            cell('1991-01-01','P')==='41'&&cell('1991-01-01','N')==='241')&&
+          (!startOnly||(scope==='charted_categories'?cell('1994-01-01','V')===''&&
             cell('1994-06-01','P;N')==='':
-            cell('1994-06-01','N')===''&&cell('1994-06-01','P')==='101.00')),
+            cell('1994-06-01','N')===''&&cell('1994-06-01','P')==='101')),
           JSON.stringify({scope,first:rows.slice(0,4),last:rows.slice(-4)}));
       }
+      const coverageNote=plottedCoverageNote(chartState);
+      check('figure notes independent plotted source endings only when they differ',
+        startOnly
+          ?coverageNote==='Plotted source coverage differs: ends December 31, 1993 to May 31, 1994. '
+            +'Intervals are not extrapolated.'
+          :coverageNote==='',
+        coverageNote);
       $('nonpondedgroup').checked=false;
       document.querySelectorAll('.cat').forEach(box=>{box.checked=box.value==='P'});
       renderDetail();
@@ -1619,14 +1988,43 @@ _RESTRICTED_COVERAGE_PROBE = r"""
         chart.dataset.inspectionDate===finalDay&&chartState.rows.at(-1).date===chartEnd&&
         chartValue(finalRow,chartState.groupsNow[0])===(startOnly?101:81),
         `${chart.dataset.inspectionDate}/${JSON.stringify([...finalRow.values])}`);
-      await exportChart();
+      const originalFillText=CanvasRenderingContext2D.prototype.fillText;
+      const exportedText=[];
+      const plotTicks=[];
+      CanvasRenderingContext2D.prototype.fillText=function(text,...args){
+        if(this.canvas.width>=1400)exportedText.push(String(text));
+        else if(/^\d{4}$/.test(String(text)))plotTicks.push({text:String(text),x:args[0],
+          half:this.measureText(String(text)).width/2,canvasWidth:this.canvas.width});
+        return originalFillText.call(this,text,...args);
+      };
+      try{
+        await exportChart();
+      }finally{
+        CanvasRenderingContext2D.prototype.fillText=originalFillText;
+      }
       const signature=[...new Uint8Array(await downloaded.blob.slice(0,8).arrayBuffer())];
+      const pngHeader=new DataView(await downloaded.blob.slice(16,24).arrayBuffer());
+      const pngWidth=pngHeader.getUint32(0),pngHeight=pngHeader.getUint32(4);
       check('PNG paints the restricted chart state without the inspection cursor',
         downloaded.blob.type==='image/png'&&signature.join()==='137,80,78,71,13,10,26,10'&&
         painted?.hover===null&&painted.state===chartState&&
         painted.state.rows[0].date==='1991-01-01'&&
         painted.state.rows.at(-1).date===chartEnd,
         `${downloaded.name}/${signature}`);
+      const figureText=exportedText.join(' ');
+      check('PNG technical figure has the declared width and concise chart context',
+        pngWidth===1440&&pngHeight>=1000&&
+        figureText.includes('Land use history — ')&&
+        figureText.includes('Selected area: ')&&
+        !figureText.includes('Chart series')&&
+        !figureText.includes('Map date')&&
+        !figureText.includes('Land-use history'),
+        JSON.stringify({pngWidth,pngHeight,exportedText}));
+      check('PNG year labels, including a tick at the chart end, stay within the plot canvas',
+        plotTicks.length>=2&&
+        (!chartEnd.endsWith('-01-01')||plotTicks.at(-1).text===chartEnd.slice(0,4))&&
+        plotTicks.every(tick=>tick.x-tick.half>=0&&tick.x+tick.half<=tick.canvasWidth),
+        JSON.stringify(plotTicks));
     }finally{downloadBlob=originalDownload;paintChart=originalPaint}
   }
   async function verifySingleYear(){
@@ -1702,7 +2100,9 @@ _RESTRICTED_COVERAGE_PROBE = r"""
       `${pointerDate}/${chart.dataset.inspectionDate}/${$('legend').textContent}`);
 
     const info=selectedGeography();
-    const csvRows=parseCsv(makeSeriesCsv(selectedData,chartState.groupsNow,info));
+    const csvRows=parseCsv(
+      makeSeriesCsv(selectedData,chartState.groupsNow,info,'charted_categories').text
+    );
     const header=csvRows[0],startIndex=header.indexOf('interval_start_inclusive'),
       endIndex=header.indexOf('interval_end_exclusive');
     check('CSV interval boundaries never include data beyond the export period',

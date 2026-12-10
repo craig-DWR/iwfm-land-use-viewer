@@ -741,8 +741,11 @@ th {{
   border-top: 1px solid var(--colors-border-subtle);
 }}
 .chart-section-heading {{
-  display: grid;
-  gap: 0.25rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
 }}
 #chart-heading {{
   margin: 0;
@@ -755,29 +758,24 @@ th {{
   font-size: var(--type-secondary-text);
 }}
 #exportcontrols {{
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+}}
+.chart-export-actions {{
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 0.25rem;
-  margin: 0 0 0.35rem;
-  padding: 0 0 0.35rem;
-  border-bottom: 1px solid var(--colors-border-subtle);
 }}
-#exportcontrols label {{
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 0.3rem;
-  align-items: center;
-  min-width: 0;
-  margin: 0;
-  font-size: var(--type-small-text);
-}}
-#exportcontrols select {{
-  box-sizing: border-box;
-  width: 100%;
-  min-width: 0;
-  padding: 0.2rem 0.3rem;
-  font-size: var(--type-small-text);
+.csv-export-control {{
+  position: relative;
 }}
 #exportcontrols button {{
   margin: 0;
@@ -785,10 +783,36 @@ th {{
   font-size: var(--type-small-text);
   white-space: nowrap;
 }}
-#exportstatus,
-#exportcontrols .export-note {{
-  grid-column: 1 / -1;
-  margin: 0.2rem 0 0;
+/* Keep the scope menu outside the scroll panel's clipping boundary. */
+#csv-scope-options {{
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: auto;
+  z-index: 15;
+  display: grid;
+  min-width: 13rem;
+  max-width: calc(100vw - 1rem);
+  box-sizing: border-box;
+  gap: 0.2rem;
+  padding: 0.35rem;
+  border: 1px solid var(--colors-panel-border);
+  border-radius: var(--spacing-control-radius);
+  background: var(--colors-panel-background);
+  box-shadow: 0 2px 8px #0003;
+}}
+#csv-scope-options button {{
+  width: 100%;
+  text-align: left;
+}}
+#exportstatus {{
+  flex: 0 0 100%;
+  margin: 0;
+  color: var(--colors-secondary-text);
+  font-size: var(--type-small-text);
+}}
+#exportstatus:empty {{
+  display: none;
 }}
 #chartwrap {{
   overflow: hidden;
