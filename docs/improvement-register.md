@@ -1186,7 +1186,65 @@ adopting any of these conventions.
   separate after-exit capture verifies persistent readout behavior. The
   browser suite measured panel fit at 1366×768 and 1536×864 in both imagery
   modes, and stacked scrolling at 640×900. Owner visual acceptance remains
-  open.
+  open at that checkpoint; see L4.3c acceptance below.
+- **L4.3c acceptance (December 9, 2026):** Independent review verified the
+  L4.3b patch and source identities, screenshots, focused tests, JavaScript
+  syntax, chart ordering, and keyboard interval behavior. The owner reviewed
+  the operational viewer and accepted the overall L4.3 visual direction.
+  The three remaining conditions were corrected and verified:
+  - **R01 / V09:** Entering subregion or configured zone mode activates only
+    its available boundary overlay. Element mode preserves settings, and
+    users can turn off the activated layer without subsequent map updates
+    turning it back on. Tests checked both checkbox states and canvas pixels.
+  - **R02 / V08:** The value tooltip and table share descending unrounded
+    acreage order, stable ties, and category identities and colors. Covered
+    zeros precede unavailable values; duplicate names show category IDs.
+    Chart painting and export order are unchanged.
+  - **R03 / V06 / T01:** Map hover identifies the geographic feature, thematic
+    category and value in the displayed unit, using literal text and the
+    existing map data. Empty-selection headings use grammatical and
+    configured wording. Internal IDs remain available in details and
+    disambiguated navigation. This does not establish label density for
+    every model and zoom level.
+- **Remaining L4.3 finding dispositions:** V01 ordinary panel scrolling was
+  reduced; large selections and narrow layouts can still scroll. V02 compact
+  controls are accepted visually; full shared-token reconciliation remains
+  open. V03 downloads lead the chart section; detailed export-control
+  refinements are deferred. V04 combined-series expansion is fixed and
+  regression tested. V05 the adaptive tooltip and persistent readout are
+  verified. V07 tooltip placement avoids the cursor where possible, but
+  constrained layouts can use axis margins. T02 keyboard navigation follows
+  exact interval boundaries and stops before the final exclusive endpoint.
+  T03 inspection state persists through resize and pointer exit and resets
+  deterministically. T04 boundary roles and navigation use the current
+  renderer and token contract; independent domain/subregion tokens are not
+  part of this change. T05 populated-series and pixel/layout browser checks
+  are retained, with logs, exit statuses, and browser records in the external
+  final evidence. T06 maintains the static panel markup and bounded
+  interaction changes; further embedded JavaScript and CSS maintainability
+  work remains under LU-11.
+- **Accepted implementation and verification:** Commit
+  `e9dd8b09270210d656c932aa197d273daa121e56` passed local verification:
+  134 maintained tests with no skips, 42 Chrome/Edge browser records with
+  1,826 assertions, four standard-library deployment tests, Ruff format, and
+  Git whitespace checks. At 1536 × 864 in current imagery, ordinary one-
+  and three-series details panels fit their 809 px height in Chrome and
+  Edge. The final operational viewer was exported separately and both the
+  accepted SQLite and manifest hashes were unchanged. Hosted
+  [run 48442722387](https://github.com/craig-DWR/iwfm-land-use-viewer/actions/runs/48442722387)
+  and [job 148798342177](https://github.com/craig-DWR/iwfm-land-use-viewer/actions/runs/48442722387/job/148798342177)
+  passed on Windows 2025 with pinned Python 3.13.13, dependency integrity
+  and formatting checks, 134 maintained tests without skips, and 21 actual
+  Microsoft Edge 158.0.4370.45 records with 913 passing assertions.
+- **Deferred export and shared-standard work:** In L4.4, replace the CSV
+  scope selector and separate download button with a compact, accessible
+  action; move persistent CSV interval explanations into expandable context;
+  finalize technical-figure layout and export typography. For eventual
+  shared-standard reconciliation, evaluate remaining component tokens and
+  independent domain/subregion styling tokens with compatibility review.
+  Consider activating only the corresponding available overlay upon entering
+  an exploration mode while preserving unrelated settings and honoring
+  manual overrides until re-entry. Interface Standard v1.0 is unchanged.
 - **Cross-viewer chart-export conventions (diversion Stage 5E, owner
   direction December 8, 2026):** Adapt these conventions for land use:
   - Standalone technical-figure PNG exports with concise titles, dataset and
@@ -1266,8 +1324,10 @@ adopting any of these conventions.
 The proposed sequence is L4.1 browser verification and safe-rendering
 foundation; L4.2 configuration and shared visual foundation; L4.3 maps,
 geographic controls, and chart presentation; and L4.4 export capabilities and
-integrated interface acceptance. L4.3 is in implementation; stop after its
-requested acceptance checkpoint and do not begin L4.4. L4.4 includes the
-deferred LU-04/LU-09 output-publication safeguards and substantive export
-conventions recorded above. Preserve separate viewer builds and do not change
-shared standards without explicit approval.
+integrated interface acceptance. L4.3 is accepted; L4.4 is not started.
+LU-03 remains closed. LU-06, LU-11, LU-12, and LU-13 remain open for external
+user acceptance, JavaScript maintainability, export work, portable
+provenance and independent export periods, integrated verification, and
+release preparation. L4.4 also includes the deferred LU-04/LU-09 output
+safeguards. Preserve separate viewer builds and do not change shared
+standards without explicit approval.
