@@ -982,21 +982,40 @@ adopting any of these conventions.
   independently configurable narrower standalone export periods. Complete
   the dedicated configuration and portable-provenance architecture
   assessment before consequential implementation.
-- **Snapshot and export periods (owner direction, December 7, 2026; L4.4a
-  implementation pending independent review):** The optional
+- **Snapshot and export periods (L4.4a accepted):** The optional
   `standalone_export_period` project setting and standalone exporter year
-  arguments select complete calendar years from a previously built SQLite
-  snapshot without rebuilding IWFM inputs or changing stored values or
-  original source endpoints. Unbounded standalone exports retain every source
-  interval; bounded exports record snapshot and viewer coverage separately,
-  retain the source interval active at the selected start and the interval
-  needed through the inclusive end year, and clip chart/download dates at
-  January 1 after that year. Validation is per source: an end year is rejected
-  unless each source covers December 31. The accepted operational snapshot
-  therefore cannot support a complete 2024 export; 2015–2023 is a valid
-  narrower demonstration. `serve` and static export remain full-snapshot
-  deployments. Later standalone exports may reuse the snapshot without
-  original IWFM inputs. This is not part of LU-09 reader retirement.
+  arguments select standalone coverage from a previously built SQLite snapshot
+  without rebuilding IWFM inputs or changing stored values or original source
+  endpoints. With no bounds, the standalone viewer retains every stored
+  interval; with a start only, it retains the interval active on January 1
+  and all subsequent intervals through each source's actual final endpoint.
+  An explicit end year requires every source to cover December 31 and clips
+  chart/download coverage at the following January 1. July 1 display years
+  are separate. Local serving and static export remain full-snapshot deployments.
+- **L4.4a.1 acceptance:** Independent review accepted the coverage
+  architecture, reviewed patch, and evidence. C01 rejects null period
+  objects and null or invalid supplied bounds in both project formats.
+  C02 records the original common endpoint and source schedules separately
+  from effective viewer coverage; the viewer's legacy `coverage_end`
+  reflects the common endpoint after any end bound. C03 verifies populated
+  multi-year queries, grouped and multi-element values, zero versus
+  unavailable coverage, independent tails, keyboard inspection, both CSV
+  scopes, and PNG chart painting without changing the export formats.
+  The operational 2015 start-only demonstration preserves July 1 maps
+  through 2024, nonponded/native/urban coverage through September 30, 2024,
+  and ponded coverage through March 31, 2025. The SQLite and on-disk
+  manifest hashes remained unchanged. A complete 2015–2024 bounded
+  export remains unsupported by that snapshot.
+- **Accepted implementation and verification:** Commit
+  `96691f8f5566fa44e4970a8620e8a8c7107646df` passed 146 maintained tests
+  locally without skips, including 50 actual Chrome/Edge browser records
+  with 1,910 passing assertions. Six standalone deployment tests also
+  passed under standard-library-only Python. Hosted
+  [run 48481173602](https://github.com/craig-DWR/iwfm-land-use-viewer/actions/runs/48481173602)
+  and [job 148928878949](https://github.com/craig-DWR/iwfm-land-use-viewer/actions/runs/48481173602/job/148928878949)
+  passed on Windows 2025 with pinned CPython 3.13.13, dependency integrity
+  and Ruff checks, and 146 maintained tests without skips. Actual Edge
+  158.0.4370.45 returned 25 passing browser records and 955 passing assertions.
 - **Remaining L4.4b provenance work:** Period selection does not establish
   portable build provenance. Record software and build-revision identification
   under LU-13 and the applicable provenance design; retain the previously
@@ -1345,12 +1364,11 @@ adopting any of these conventions.
 The proposed sequence is L4.1 browser verification and safe-rendering
 foundation; L4.2 configuration and shared visual foundation; L4.3 maps,
 geographic controls, and chart presentation; and L4.4 export capabilities and
-integrated interface acceptance. L4.3 is accepted. L4.4a implements
-standalone calendar-year coverage selection and awaits independent review;
+integrated interface acceptance. L4.3 and L4.4a are accepted.
 L4.4b provenance work has not started. V10 is assigned to L4.4c.
 LU-03 remains closed. LU-06, LU-11, LU-12, and LU-13 remain open for external
 user acceptance, JavaScript maintainability, export work, portable
-provenance and independent export periods, integrated verification, and
+provenance, integrated verification, and
 release preparation. L4.4 also includes the deferred LU-04/LU-09 output
 safeguards. Preserve separate viewer builds and do not change shared
 standards without explicit approval.
