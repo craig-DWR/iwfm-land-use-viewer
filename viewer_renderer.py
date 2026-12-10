@@ -13,6 +13,8 @@ def render_viewer(*, imagery="current", design_tokens=None):
         raise ValueError(f"Unsupported imagery mode: {imagery!r}; use current or historical-naip")
     assets = Path(__file__).parent / "viewer_assets"
     html = (assets / "base.html").read_text(encoding="utf-8")
+    panel_layout = (assets / "panel_layout.html").read_text(encoding="utf-8").strip()
+    html = _replace_main_layout(html, panel_layout)
     if design_tokens is None:
         from viewer_presentation import load_design_tokens
 
@@ -43,9 +45,45 @@ def render_viewer(*, imagery="current", design_tokens=None):
     about_script = (assets / "about_panel.js").read_text(encoding="utf-8").strip()
     html = html.replace(script_marker, theme_script + "\n" + about_script, 1)
     html = prepare_template(html)
+    html = _replace_legacy_boundary_drawing(html)
     for source, replacement, description in _CANVAS_THEME_REPLACEMENTS:
         html = _replace_once(html, source, replacement, description)
+    interaction_marker = "@@L43_INTERACTIONS@@"
+    if html.count(interaction_marker) != 1:
+        raise ValueError("Shared viewer template must contain exactly one L4.3 interaction marker")
+    interactions = (assets / "l43_interactions.js").read_text(encoding="utf-8").strip()
+    html = html.replace(interaction_marker, interactions, 1)
     return html
+
+
+def _replace_main_layout(html, panel_layout):
+    """Use the maintained panel markup while retaining the shared viewer shell."""
+    opening = "<main>"
+    closing = "</main>"
+    if html.count(opening) != 1 or html.count(closing) != 1:
+        raise ValueError("Shared viewer template must contain exactly one main layout")
+    start = html.index(opening)
+    end = html.index(closing, start) + len(closing)
+    if end <= start:
+        raise ValueError("Shared viewer template has an invalid main layout")
+    return html[:start] + panel_layout + html[end:]
+
+
+def _replace_legacy_boundary_drawing(html):
+    """Route boundary rendering through the shared, role-aware canvas painter."""
+    start_marker = (
+        "for(const [enabled,edges] of "
+        "[[$('boundaries').checked,regionEdges],[$('subbasinboundaries').checked,subbasinEdges]])"
+    )
+    end_marker = "ctx.lineWidth=2.5;ctx.stroke()}"
+    if html.count(start_marker) != 1 or html.count(end_marker) != 1:
+        raise ValueError("Shared viewer template has unsupported map-boundary drawing markers")
+    start = html.index(start_marker)
+    end = html.index(end_marker, start) + len(end_marker)
+    if end <= start:
+        raise ValueError("Shared viewer template has invalid map-boundary drawing markers")
+    replacement = "if(window.drawL43Boundaries)window.drawL43Boundaries();"
+    return html[:start] + replacement + html[end:]
 
 
 _CANVAS_THEME_REPLACEMENTS = (
@@ -114,30 +152,6 @@ _CANVAS_THEME_REPLACEMENTS = (
         "ctx.lineWidth=selectedIds.has(key)?tokenNumber('map-selection-width'):"
         "tokenNumber('map-hover-width');",
         "map element selection",
-    ),
-    (
-        "ctx.strokeStyle='#ffffffdd';ctx.lineWidth=4;ctx.stroke();"
-        "ctx.strokeStyle=edges===subbasinEdges?'#edbf55':'#14394ae8';"
-        "ctx.lineWidth=edges===subbasinEdges?2.5:2;",
-        "const isSubbasin=edges===subbasinEdges;"
-        "ctx.setLineDash(isSubbasin?[]:tokenDashPattern('map-subregion-boundary-dash'));"
-        "ctx.strokeStyle=isSubbasin?tokenColor('map-subbasin-halo'):"
-        "tokenColor('map-overlay-background');"
-        "ctx.lineWidth=isSubbasin?tokenNumber('map-subbasin-boundary-halo-width'):"
-        "tokenNumber('map-boundary-halo-width');ctx.stroke();"
-        "ctx.strokeStyle=isSubbasin?tokenColor('map-subbasin'):tokenColor('map-boundary')+'e8';"
-        "ctx.lineWidth=isSubbasin?tokenNumber('map-subbasin-boundary-width'):"
-        "tokenNumber('map-boundary-width');ctx.stroke();ctx.setLineDash([]);",
-        "map boundary colors",
-    ),
-    (
-        "ctx.strokeStyle='#fff';ctx.lineWidth=5;ctx.stroke();"
-        "ctx.strokeStyle='#d4372f';ctx.lineWidth=2.5;ctx.stroke()",
-        "ctx.strokeStyle=tokenColor('map-overlay-background');"
-        "ctx.lineWidth=tokenNumber('map-selection-halo-width');ctx.stroke();"
-        "ctx.strokeStyle=tokenColor('map-selection');"
-        "ctx.lineWidth=tokenNumber('map-selection-width');ctx.stroke()",
-        "geographic selection boundary",
     ),
     (
         "ctx.setTransform(dpr,0,0,dpr,0,0);ctx.fillStyle='#fff';ctx.fillRect(0,0,w,h);",

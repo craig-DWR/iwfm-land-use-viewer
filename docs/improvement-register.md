@@ -358,14 +358,14 @@ adopting any of these conventions.
   for assignment order and PowerShell syntax without running a build.
 - **Ongoing safeguard:** Files with other names can still be added
   accidentally. Ignore rules do not replace file-by-file staging review.
-- **Potential follow-up (not reopened):** The one-command project builder
-  protects its final HTML using temporary export and explicit overwrite
-  handling, but lower-level snapshot building, standalone HTML export, and
-  static-site export have different overwrite behavior. Assess whether the
-  resulting collision, alias, partial-publication, or prior-output-loss risks
-  warrant a bounded follow-up before reopening LU-04. Do not imply that
-  existing behavior is a fully atomic multi-artifact transaction, and do not
-  reopen this closed item automatically.
+- **Potential follow-up (assigned to L4.4; LU-04 remains closed):** The
+  one-command project builder protects its final HTML using temporary export
+  and explicit overwrite handling, but lower-level snapshot building,
+  standalone HTML export, and static-site export have different overwrite
+  behavior. L4.4 is assigned to assess and address applicable collision,
+  alias, partial-publication, and prior-output-loss risks before those export
+  capabilities are expanded. Do not imply that existing behavior is a fully
+  atomic multi-artifact transaction, and do not reopen LU-04 automatically.
 
 ### LU-05 — IWFM package compatibility, public readers, and private API dependency review
 
@@ -925,6 +925,12 @@ adopting any of these conventions.
   When standalone exports can cover less than the full snapshot period (see
   LU-12), verify that a standalone viewer with restricted historical coverage
   reproduces the corresponding values from the full SQLite snapshot.
+- **Output-publication follow-up (assigned to L4.4; LU-09 remains closed):**
+  Coordinate with LU-04 to assess collision and alias handling, explicit
+  overwrite behavior, partial publication, and prior-output preservation for
+  snapshot, standalone, and static exports. Keep snapshot generation and
+  existing snapshot-based deployment available; do not claim atomicity across
+  multiple artifacts or reopen LU-09 solely for this deferred work.
 
 ### LU-12 — Interface, version metadata, charts, accessibility, and export alignment
 
@@ -1004,7 +1010,183 @@ adopting any of these conventions.
   - Evaluate both the initial view and views with selected records at
     representative laptop viewport sizes.
 
-  These were not implemented in L4.2 or L4.2a.
+  **L4.3 implementation (pending independent and owner acceptance):** Map
+  appearance is a compact overlay on the map; the left panel prioritizes
+  thematic controls and geographic navigation; selected-feature context
+  reports geographic identities and acreage; and selected records can be
+  brought into view. Chart-category selection remains available in the explore
+  panel, while CSV/PNG controls lead the history section. Empty chart, legend,
+  readout, export, and map-date areas are hidden until a selection exists.
+  The chart has a floating, keyboard-inspectable interval readout and a
+  persistent dynamic legend. Map-date values initialize the legend; pointer or
+  keyboard inspection opens the floating readout, pointer exit hides the
+  tooltip while retaining the last inspected date and values, and Escape
+  restores map-date values. Configured chart-group toggles are respected even
+  when a map selection exactly matches a configured group (V04). The same
+  structured canvas painter serves the interactive chart and existing PNG
+  renderer. The domain, subregion, and subbasin overlays use the validated
+  design tokens. Focused browser checks cover the overlay, navigation,
+  selection zoom, tooltip/readout state, keyboard chart inspection,
+  interval/missing-value behavior, and both imagery modes across supported
+  deployments. Initial and selected-record layouts were captured at CSS
+  viewports 1366×768, 1536×864, and 1920×1080; both states were also captured
+  at 640×900. Map appearance, disabled domain boundary, and chart-inspection
+  states were captured at 1366×768. No geographic filter or comparison-series
+  behavior is introduced. Scientific values, source-specific intervals,
+  map-year query date, missing-versus-zero semantics, category identities and
+  colors, CSV schema and value precision, PNG dimensions, and export framing
+  remain unchanged. The chart plot itself is intentionally repainted through
+  the shared interactive/export painter.
+  **L4.3 final local verification (December 8, 2026; pending independent and
+  owner acceptance):** The maintained suite passed 132 tests with no skips.
+  All 42 browser result pages passed across Chrome and Edge. The four
+  standard-library-only snapshot deployment tests passed under `python -S`.
+  Ruff reported 25 files already formatted; `git diff --check` passed. The
+  full test run emitted one non-failing pandas `ResourceWarning` about an
+  unclosed SQLite connection; its cause was not isolated. The representative
+  standalone viewer was regenerated from the accepted snapshot without
+  rebuilding numerical inputs; the snapshot remained 219,484,160 bytes with
+  SHA-256
+  `F49D467F33D514F743F611CAF6ECC5911270DA0AFC5355D3EBDDA36BC78E656C`
+  before and after export. Screenshot files and their hashes are listed in
+  the external verification evidence.
+- **L4.3a visual-reference refinement (December 9, 2026; pending independent
+  and owner acceptance):** Compared the rendered land-use viewer with the four
+  owner-supplied Stage 5E screenshots and the accepted diversion viewer
+  presentation source. The details-panel design token now matches the
+  diversion viewer's 420-pixel width and 340-pixel minimum. Map appearance is
+  a 256-pixel maximum overlay with a full-width opacity control; the desktop
+  chart height is intentionally reduced to 210–320 pixels to limit scrolling,
+  while narrow layouts retain their dedicated sizing. A selected subregion
+  now shows its subbasin count and acreage at a glance, with all configured
+  subbasin names and ZoneBudget IDs available as text in a collapsed
+  disclosure. Pointer exit intentionally hides the chart tooltip while
+  retaining the inspected values in the legend until Escape restores the
+  map-date readout. Selection identities, acreage, chart values, units, dates,
+  source intervals, and export payloads are unchanged.
+- **L4.3a final local verification (December 9, 2026; pending independent
+  and owner acceptance):** The maintained suite passed 132 tests. Its 41
+  browser result records covered 21 Chrome and 20 Edge runs, with 1,356
+  assertions and no failures. The four standard-library-only snapshot
+  deployment tests passed under `python -S`; Ruff reported 25 files already
+  formatted; `git diff --check` passed. Two non-failing pandas
+  `ResourceWarning`s reported unclosed SQLite connections. The refined
+  standalone viewer was exported from the accepted snapshot without rebuilding
+  it; the database and manifest hashes remained
+  `F49D467F33D514F743F611CAF6ECC5911270DA0AFC5355D3EBDDA36BC78E656C` and
+  `BE0CEA87021F65A8CC00F4402EC58585C89E73AE245F38F8B77BA386A8A084D1`.
+  The candidate viewer, before-and-after screenshots, and a relative-path
+  screenshot inventory are retained in the external L4.3a refined-viewer
+  evidence directory. Screenshot raster sizes were verified against CSS
+  viewports of 1366×768, 1536×864, and 640×900.
+- **L4.3a chart-inspection refinement (December 9, 2026; pending independent
+  and owner acceptance):** The floating tooltip is sized to its content and
+  never scrolls internally. It shows a short date heading, then one compact
+  row per series with a color sample, category name, and acres. Candidate
+  positions on either side of the cursor are scored against the rendered
+  stepped series, and the position hiding the fewest plotted points is used.
+  The plot interior is preferred; compact charts may use the axis margins
+  rather than cover the cursor. One to three series always list values. Four
+  or five series list values only when the tooltip covers no more than 30% of
+  the plot and fits beside the cursor. Larger selections, or plots without
+  room, show the date, series count, and a reference to the value table. The
+  cursor line and a value marker for every covered series are drawn in all
+  cases. The
+  dynamic legend is now a table (sample, Category, Acres, % of selected area)
+  with right-aligned tabular numbers and the date shown once above it,
+  labelled Map date, Inspected date, or Last inspected. Every selected series
+  is listed, including covered zeros and "No coverage" rows. Duplicate
+  category names show their category IDs. Pointer exit or keyboard blur
+  retains the last inspected values. Escape or a "Show map date" button
+  restores the map date. The stepped-interval, denominator, and coverage
+  explanation moved to a collapsed "About these values" disclosure;
+  source-interval details and map-date category values remain available.
+  Display precision is: acres to whole numbers at 100 or more, one decimal
+  from 1 to 100, two decimals below 1, and "<0.01" for small nonzero values;
+  percentages to one decimal, with "<0.1" for small nonzero shares. The
+  details panel reserves its scrollbar gutter so a growing table cannot
+  resize the chart during inspection. Calculations, category identities,
+  source intervals, chart combination (including V04), and CSV and PNG export
+  semantics are unchanged.
+- **L4.3a chart-inspection verification (December 9, 2026; pending
+  independent and owner acceptance):** The maintained suite passed 132 tests
+  with no skips. Its 42 browser result records (21 Chrome, 21 Edge) passed
+  1,430 assertions, including tooltip fit, cursor clearance, and no tooltip
+  scrolling for 1, 2, 5, and 20 series; legend coverage of zero and
+  unavailable rows; pointer-exit retention; reset; and keyboard inspection.
+  The four snapshot deployment tests passed under `python -S`. Ruff reported
+  25 files already formatted, and `git diff --check` passed. Two non-failing
+  pandas `ResourceWarning`s recurred. A candidate standalone viewer was
+  exported from the accepted snapshot to a new external directory; the
+  database and manifest hashes were unchanged. Real CDP pointer and keyboard
+  events produced 13 screenshots for 1, 2, 5, and 20 series, covering hover,
+  pointer exit, keyboard ArrowRight, End, and blur, Escape, the "Show map date"
+  button, and the expanded notes. Captures were made at 1366×768 and 640×900;
+  each PNG raster matched its CSS viewport. The measurements and a
+  relative-path screenshot inventory are retained with the candidate. Still
+  open for L4.3a visual acceptance: compact controls, download placement,
+  map-appearance button sizing, and panel organization.
+- **L4.3b owner visual-review refinements (December 9, 2026; pending
+  independent technical and owner acceptance):** The final explore/map/detail
+  panel structure is supplied as maintained static markup rather than created
+  and relocated at startup. Primary geographic and thematic controls are
+  compact; category lists scroll independently; Map appearance is a
+  content-sized map overlay; and CSV/PNG actions lead the history section.
+  Configured geographic terminology and names are used in selected-record
+  summaries, while internal ZoneBudget IDs and subbasin details remain
+  available in a collapsed disclosure and in navigation when needed to
+  disambiguate names. Chart readout rows are ordered by unrounded acreage,
+  descending, with stable source-order ties and covered zero before
+  unavailable values; this changes display order only, not chart series,
+  category identities/colors, calculations, or export order. Keyboard
+  navigation advances across strict source-date boundaries and End selects the
+  last included day before the exclusive endpoint. Resize repainting retains
+  the inspected date and values. Acreage ticks retain readable nonzero
+  precision, and calendar-year tick density adapts to plot width. Domain,
+  subregion, and subbasin boundaries are drawn as separate role-aware layers
+  using the existing v1 token contract; domain-specific color/width settings
+  remain a future compatibility-reviewed schema/standard proposal. Interface
+  Standard v1.0 is unchanged.
+- **L4.3b finding dispositions (pending acceptance):** V01 side-panel
+  scrolling is reduced and measured at 1366×768 and 1536×864; narrow 640×900
+  layouts continue to scroll normally, and unusually large selection tables
+  may require right-panel scrolling. V02 common controls and spacing are more
+  compact, but remaining hard-coded presentation values mean no complete
+  token-conformance claim is made. V03 places downloads at the beginning of
+  the chart section and keeps detailed source and map-date information
+  expandable. V04 combined-series expansion remains fixed and regression
+  tested. V05 retains the content-sized, non-scrollable tooltip and tabular
+  legend, with adaptive value summaries and persistent inspection state. V06
+  moves technical IDs out of the selected-area summary, but does not claim
+  exhaustive label-density evaluation for every dataset and zoom. V07 scores
+  tooltip positions against the plot and cursor; constrained layouts may use
+  axis margins, so not every plotted point is guaranteed to remain uncovered.
+  V08 descending-acreage readout order is restored without reordering plotted
+  or exported series.
+- **L4.3b technical follow-ups:** Static template composition is checked
+  fail-closed by renderer tests. Geography wording remains configuration
+  driven; keyboard interval semantics and resize state have focused browser
+  coverage; existing zero/unavailable distinctions and export payloads remain
+  intact; and boundary drawing preserves the current token schema. Browser
+  evidence covers one, two, five, and twenty displayed series, pointer and
+  keyboard inspection, pointer exit, reset, resize, both imagery modes, and
+  desktop and narrow layouts.
+- **L4.3b final local verification (December 9, 2026; pending independent
+  technical and owner acceptance):** The maintained suite passed 134 tests.
+  Its 42 browser records (21 Chrome and 21 Edge) passed 1,650 assertions with
+  no failures. Four standard-library-only snapshot deployment tests passed
+  under `python -S`; Ruff reported 25 files already formatted;
+  `git diff --check` passed, with two non-failing `ResourceWarning` lines. The
+  accepted operational SQLite snapshot and manifest remained unchanged at
+  SHA-256 `F49D467F33D514F743F611CAF6ECC5911270DA0AFC5355D3EBDDA36BC78E656C`
+  and `BE0CEA87021F65A8CC00F4402EC58585C89E73AE245F38F8B77BA386A8A084D1`.
+  The candidate standalone viewer and matched 1366×768 before/after captures
+  are retained externally; the hover capture retains the rendered tooltip
+  after a real pointer inspection for screenshot acquisition, and the
+  separate after-exit capture verifies persistent readout behavior. The
+  browser suite measured panel fit at 1366×768 and 1536×864 in both imagery
+  modes, and stacked scrolling at 640×900. Owner visual acceptance remains
+  open.
 - **Cross-viewer chart-export conventions (diversion Stage 5E, owner
   direction December 8, 2026):** Adapt these conventions for land use:
   - Standalone technical-figure PNG exports with concise titles, dataset and
@@ -1026,11 +1208,12 @@ adopting any of these conventions.
     inclusive-start/exclusive-end intervals, stepped values, and the
     distinction between zero and unavailable values.
 
-  L4.3 prepares for consistent interactive and export chart painting and
-  makes download controls readily accessible; substantive export changes
-  are reserved for L4.4. The Stage 5B and 5C handoff requirements and the
-  ten L4.3 side-panel requirements above remain in force. None of these
-  conventions are implemented yet.
+  L4.3 prepares for consistent interactive and export chart painting through
+  the shared painter and makes download controls readily accessible.
+  Substantive changes to PNG dimensions/content, CSV schema/precision,
+  spreadsheet formula-risk handling, and portable filenames are reserved for
+  L4.4. The Stage 5B and 5C handoff requirements remain in force; do not
+  present them as completed by L4.3.
 - **Proposed shared-standard reconciliation topics:** Header and About
   presentation; compact responsive panels; navigation, basemap, and
   boundary conventions; floating chart tooltips and dynamic legends;
@@ -1078,14 +1261,13 @@ adopting any of these conventions.
   filename convention, including the meaning of intervals and of zero
   versus unavailable values in exported data.
 
-## L4 planning recommendation (not implementation authorization)
+## L4 planning and deferred work
 
 The proposed sequence is L4.1 browser verification and safe-rendering
 foundation; L4.2 configuration and shared visual foundation; L4.3 maps,
 geographic controls, and chart presentation; and L4.4 export capabilities and
-integrated interface acceptance. Before implementation, complete one
-consolidated architecture and sequencing assessment that considers accepted
-diversion Stage 5A, relevant accepted Stage 5B developments available at that
-time, and the existing land-use architecture. Adjust package boundaries
-through that assessment rather than combining unrelated changes. This
-recommendation does not authorize L4 implementation.
+integrated interface acceptance. L4.3 is in implementation; stop after its
+requested acceptance checkpoint and do not begin L4.4. L4.4 includes the
+deferred LU-04/LU-09 output-publication safeguards and substantive export
+conventions recorded above. Preserve separate viewer builds and do not change
+shared standards without explicit approval.

@@ -330,7 +330,8 @@ function applyPresentation(){
 function configuredGroups(codes){
     const definitions=manifest.model_configuration.groups;
     const selected=definitions.find(group=>group.id===$('metric').value);
-    if(selected&&codes.length===selected.members.length&&codes.every(code=>selected.members.includes(code)))
+    if(selected&&(!selected.chart_toggle||$(selected.chart_toggle).checked)&&
+        codes.length===selected.members.length&&codes.every(code=>selected.members.includes(code)))
         return [{id:selected.id,name:selected.label,codes:[...selected.members],color:selected.color}];
     const items=[],seen=new Set();
     for(const code of codes){
@@ -371,8 +372,6 @@ def prepare_template(html):
         "(mode()==='subbasin'?'Subbasin '+d.name:'Subregion '+id)": "(mode()==='subbasin'?zoneTitle(id):'Subregion '+id)",
         "mode()==='subbasin'?'Subbasin '+manifest.subbasins[g.subbasin]": "mode()==='subbasin'?zoneTitle(g.subbasin)",
         '<option value="subbasin">Subbasin</option>': '<option value="subbasin">Zone</option>',
-        '<label><input id="subbasinboundaries" type="checkbox"> Show subbasin boundaries</label>': '<label><input id="subbasinboundaries" type="checkbox"> <span id="zoneBoundaryLabel">Show zones boundaries</span></label>',
-        '<label>Subbasin <select id="subbasinjump"><option value="">Choose a subbasin</option></select></label>': '<label><span id="zoneReferenceLabel">Zone</span> <select id="subbasinjump"><option id="zoneJumpPlaceholder" value="">Choose a zone</option></select></label>',
         "return 'C2VSimFG_landuse_'+info.title": "return exportPrefix()+'_'+info.title",
         "'Subbasins: '+info.names.join('; '),": "...(hasSubbasins()?[zoneConfiguration().plural+': '+info.names.join('; ')]:[]),",
         "ctx.fillText('C2VSimFG land use · '+info.title,margin,44)": "ctx.fillText(modelTitle()+' · '+info.title,margin,44)",

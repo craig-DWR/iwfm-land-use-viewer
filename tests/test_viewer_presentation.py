@@ -96,7 +96,7 @@ class ViewerPresentationTests(unittest.TestCase):
                 self.assertIn("--colors-header-background:#102030", html)
                 self.assertIn("--map-subregion-boundary-dash:6px 3px", html)
                 self.assertIn("tokenColor('map-selection')", html)
-                self.assertIn("tokenDashPattern('map-subregion-boundary-dash')", html)
+                self.assertIn('tokenDashPattern("map-subregion-boundary-dash")', html)
                 self.assertIn('id="about-panel"', html)
                 if imagery == "historical-naip":
                     self.assertIn('id="imageryyear"', html)

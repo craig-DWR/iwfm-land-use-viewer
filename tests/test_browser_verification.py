@@ -64,11 +64,18 @@ _BROWSER_PROBE = r"""
     }
     fields.push(field);return fields;
   });
+  const dispatchPointer=(canvas,type,x,y,shiftKey=false,pointerId=41)=>{
+    const rect=canvas.getBoundingClientRect();
+    canvas.dispatchEvent(new PointerEvent(type,{
+      bubbles:true,cancelable:true,pointerId,pointerType:'mouse',button:0,shiftKey,
+      clientX:rect.left+x,clientY:rect.top+y
+    }));
+  };
   const pointer=(x,y,shiftKey=false)=>{
     const canvas=$('map');
     canvas.setPointerCapture=()=>{};
-    canvas.onpointerdown({button:0,pointerId:41,offsetX:x,offsetY:y,shiftKey});
-    canvas.onpointerup({button:0,pointerId:41,offsetX:x,offsetY:y,shiftKey});
+    dispatchPointer(canvas,'pointerdown',x,y,shiftKey);
+    dispatchPointer(canvas,'pointerup',x,y,shiftKey);
   };
   try{
     await waitFor(()=>typeof manifest!=='undefined'&&manifest&&geometry.length===2&&
@@ -135,6 +142,28 @@ _BROWSER_PROBE = r"""
       !Object.values(manifest.codes).flat().some(code=>/^RI_|rice/i.test(code))&&
       manifest.model_configuration.groups[0].color==='#123456',
       `${$('metric').value}/${Object.values(manifest.codes).flat().join('|')}`);
+    const mapAppearance=$('mapappearance');
+    const collapsedAppearanceWidth=mapAppearance.getBoundingClientRect().width;
+    mapAppearance.open=true;
+    const mapAppearanceBounds=mapAppearance.getBoundingClientRect();
+    const opacityBounds=$('opacity').getBoundingClientRect();
+    mapAppearance.open=false;
+    check('map appearance controls fit the compact map overlay',
+      mapAppearance.parentElement===$('mapwrap')&&
+      !mapAppearance.open&&
+      mapAppearance.querySelector('#domainboundary')!==null&&
+      collapsedAppearanceWidth<170&&
+      mapAppearanceBounds.width<=260&&
+      opacityBounds.width>=mapAppearanceBounds.width-80&&
+      opacityBounds.right<=mapAppearanceBounds.right+1,
+      JSON.stringify({collapsedWidth:collapsedAppearanceWidth,
+        width:mapAppearanceBounds.width,
+        opacityWidth:opacityBounds.width,open:mapAppearance.open}));
+    check('geographic navigation is in the primary panel',
+      $('goto').closest('.geographic-navigation')!==null&&
+      $('gotooptions').children.length===2&&
+      $('map').tabIndex===0,
+      `${$('gotooptions').children.length}/${$('map').tabIndex}`);
     const pixel=(canvas,x,y)=>[...canvas.getContext('2d').getImageData(x,y,1,1).data]
       .slice(0,3).join(',');
     const canvas=$('map');
@@ -159,6 +188,18 @@ _BROWSER_PROBE = r"""
     await waitFor(()=>pixel($('map'),1,1)==='42,59,76','map background token');
     check('shared token override controls the rendered map canvas background',
       pixel($('map'),1,1)==='42,59,76',pixel($('map'),1,1));
+    const mapPixels=Array.from($('map').getContext('2d')
+      .getImageData(0,0,$('map').width,$('map').height).data);
+    $('domainboundary').checked=false;
+    draw();
+    const withoutDomainBoundary=$('map').getContext('2d')
+      .getImageData(0,0,$('map').width,$('map').height).data;
+    const domainBoundaryPixelsChanged=mapPixels.some((value,index)=>
+      value!==withoutDomainBoundary[index]);
+    $('domainboundary').checked=true;
+    draw();
+    check('model-domain outline toggle redraws the overlay',
+      domainBoundaryPixelsChanged,domainBoundaryPixelsChanged);
     const legend=$('maplegend');
     check('configured legend text remains literal',
       legend.querySelector('img')===null&&legend.textContent.startsWith(groupLabel)&&
@@ -174,10 +215,9 @@ _BROWSER_PROBE = r"""
     $('boxselect').click();
     const map=$('map');
     map.setPointerCapture=()=>{};
-    map.onpointerdown({button:0,pointerId:42,offsetX:bounds.left,
-      offsetY:bounds.top,shiftKey:false});
-    map.onpointermove({offsetX:bounds.right,offsetY:bounds.bottom});
-    map.onpointerup({offsetX:bounds.right,offsetY:bounds.bottom,shiftKey:false});
+    dispatchPointer(map,'pointerdown',bounds.left,bounds.top,false,42);
+    dispatchPointer(map,'pointermove',bounds.right,bounds.bottom,false,42);
+    dispatchPointer(map,'pointerup',bounds.right,bounds.bottom,false,42);
     await waitFor(()=>selectedIds.size===2&&selectedData,'box selection');
     check('box selects both elements',
       [...selectedIds].sort((a,b)=>a-b).join(',')==='1,2'&&selectedData.count===2,
@@ -188,11 +228,62 @@ _BROWSER_PROBE = r"""
     const first=geometry.find(item=>item.id===1);
     const center=first.xy.reduce((sum,point)=>[sum[0]+point[0]/first.xy.length,
       sum[1]+point[1]/first.xy.length],[0,0]);
+    const hoverElement=()=>dispatchPointer(map,'pointermove',...screen(center));
+    const mapTooltip=$('tooltip');
+    const expectedMapValue=()=>mapValues[1].toLocaleString(undefined,{maximumFractionDigits:1});
+    hoverElement();
+    check('map tooltip shows the literal thematic label and displayed acreage',
+      mapTooltip.querySelector('strong')?.textContent==='Element 1'&&
+      mapTooltip.lastElementChild?.textContent===`${groupLabel}: ${expectedMapValue()} acres`&&
+      !mapTooltip.querySelector('img'),mapTooltip.textContent);
+    const previousMapValues=mapValues;
+    $('percent').click();
+    await waitFor(()=>mapValues!==previousMapValues,'percent map values');
+    hoverElement();
+    check('map tooltip uses the displayed percentage instead of acres',
+      mapTooltip.lastElementChild?.textContent===
+        `${groupLabel}: ${expectedMapValue()} % of selected area`,mapTooltip.textContent);
+    const percentageMapValues=mapValues;
+    $('percent').click();
+    await waitFor(()=>mapValues!==percentageMapValues,'restore acreage map values');
+    map.dispatchEvent(new PointerEvent('pointerleave'));
     pointer(...screen(center));
     await waitFor(()=>selectedIds.size===1&&selectedIds.has(1)&&selectedData,
       'single-element map selection');
     check('canvas hit-testing selects element 1',
       selectedIds.size===1&&selectedIds.has(1),[...selectedIds]);
+    const firstElement=geometry.find(item=>item.id===1);
+    const selectedCoordinates=firstElement.xy;
+    const selectedBounds=[
+      Math.min(...selectedCoordinates.map(point=>point[0])),
+      Math.min(...selectedCoordinates.map(point=>point[1])),
+      Math.max(...selectedCoordinates.map(point=>point[0])),
+      Math.max(...selectedCoordinates.map(point=>point[1]))
+    ];
+    const selectedFitScale=Math.min(($('map').clientWidth-60)/
+      (selectedBounds[2]-selectedBounds[0]),
+      ($('map').clientHeight-60)/(selectedBounds[3]-selectedBounds[1]));
+    $('zoomselection').click();
+    check('selected-geography zoom centers the selected feature',
+      Math.abs(view.scale-selectedFitScale)<1e-12&&
+      Math.abs(view.x-($('map').clientWidth/2-
+        (selectedBounds[0]+selectedBounds[2])*selectedFitScale/2))<1e-9&&
+      Math.abs(view.y-($('map').clientHeight/2+
+        (selectedBounds[1]+selectedBounds[3])*selectedFitScale/2))<1e-9,
+      `${selectedFitScale}/${view.scale}`);
+    $('resetzoom').click();
+    $('goto').value='Element 2';
+    $('go').click();
+    await waitFor(()=>selectedIds.size===1&&selectedIds.has(2)&&selectedData,
+      'navigate to an element');
+    check('geographic navigation selects by element identity',
+      selectedIds.size===1&&selectedIds.has(2)&&
+      $('selectioncontext').textContent.includes('Subregion'),
+      $('selectioncontext').textContent);
+    $('goto').value='Element 1';
+    $('go').click();
+    await waitFor(()=>selectedIds.size===1&&selectedIds.has(1)&&selectedData,
+      'return to the first element');
     await waitFor(()=>pixel($('chart'),1,1)==='245,230,215','chart background token');
     check('shared token override controls the rendered chart canvas background',
       pixel($('chart'),1,1)==='245,230,215',pixel($('chart'),1,1));
@@ -242,26 +333,193 @@ _BROWSER_PROBE = r"""
       JSON.stringify({scale:view.scale,expected:fitScale}));
 
     const chooseMode=async nextMode=>{
+      const previousValues=mapValues;
       $('mode').value=nextMode;
       $('mode').dispatchEvent(new Event('change',{bubbles:true}));
-      await waitFor(()=>mode()===nextMode&&selectedData===null,'mode '+nextMode);
+      await waitFor(()=>mode()===nextMode&&selectedData===null&&mapValues!==previousValues,
+        'mode '+nextMode);
     };
+    const boundaryStates=()=>['domainboundary','boundaries','subbasinboundaries']
+      .map(id=>Number($(id).checked)).join(',');
+    $('domainboundary').click();
+    $('boundaries').click();
     await chooseMode('region');
-    pointer(...screen(center));
+    check('entering subregion mode activates only its overlay',
+      boundaryStates()==='0,1,0'&&$('element').textContent==='Select a subregion',
+      `${boundaryStates()}/${$('element').textContent}`);
+    // Temporarily give the fixture's neighboring elements distinct subregions
+    // so the map has an interior subregion boundary to draw.
+    const neighboringElement=geometry.find(item=>item.id===2);
+    const originalRegion=neighboringElement.region;
+    neighboringElement.region=2;
+    initGeometry();
+    const canvasPixels=()=>canvas.getContext('2d')
+      .getImageData(0,0,canvas.width,canvas.height).data;
+    const regionPixels=canvasPixels();
+    $('boundaries').click();
+    check('the activated subregion overlay is painted and can be turned off',
+      canvasPixels().some((value,index)=>value!==regionPixels[index]),boundaryStates());
+    neighboringElement.region=originalRegion;
+    initGeometry();
+    $('goto').value='Subregion 1';
+    $('go').click();
     await waitFor(()=>selectedData&&selectedData.count===2,'subregion selection');
     check('subregion selection retains both elements',
       selectedData.count===2&&$('element').textContent.includes('Subregion 1'),
       $('element').textContent);
     await chooseMode('subbasin');
-    pointer(...screen(center));
+    check('entering the configured zone mode activates only its overlay',
+      boundaryStates()==='0,0,1'&&$('element').textContent==='Select by test zone',
+      `${boundaryStates()}/${$('element').textContent}`);
+    const zonePixels=canvasPixels();
+    $('subbasinboundaries').click();
+    check('the activated zone overlay is painted and can be turned off',
+      canvasPixels().some((value,index)=>value!==zonePixels[index]),boundaryStates());
+    await chooseMode('subbasin');
+    const zoneMapValues=mapValues;
+    $('year').dispatchEvent(new Event('change',{bubbles:true}));
+    await waitFor(()=>mapValues!==zoneMapValues,'zone map redraw after year control change');
+    for(const metric of ['nonponded:OR','group:ag']){
+      const previousValues=mapValues;
+      $('metric').value=metric;
+      $('metric').dispatchEvent(new Event('change',{bubbles:true}));
+      await waitFor(()=>mapValues!==previousValues,'zone map redraw after thematic change');
+    }
+    $('zoomin').click();
+    $('opacity').dispatchEvent(new Event('input',{bubbles:true}));
+    $('goto').value='Fixture zone · ZoneBudget ID 1';
+    $('go').click();
     await waitFor(()=>selectedData&&selectedData.count===2,'zone selection');
     check('configured zone assignment is selectable',
       selectedData.count===2&&$('element').textContent.includes('Fixture zone'),
       $('element').textContent);
+    check('manual overlay overrides survive updates and zone selection',
+      boundaryStates()==='0,0,0',boundaryStates());
+    check('configured geographic names and official identifiers lead the visible label',
+      $('element').textContent.includes('Fixture zone (5-022.11)')&&
+      !$('element').textContent.includes('ZoneBudget ID')&&
+      $('gotooptions').options[0]?.value.includes('5-022.11')&&
+      $('selectioncontext').textContent.includes('ZoneBudget ID 1'),
+      `${$('element').textContent}/${$('gotooptions').options[0]?.value}/`+
+        `${$('selectioncontext').textContent}`);
+    check('generic model terminology is used in the geographic selector',
+      $('mode').querySelector('[value="subbasin"]').textContent==='Test zone'&&
+      !$('selectioncontext').textContent.includes('Subbasin'),
+      `${$('mode').querySelector('[value="subbasin"]').textContent}/`+
+        `${$('selectioncontext').textContent}`);
     await chooseMode('element');
+    check('element mode preserves overlay settings and uses the element prompt',
+      boundaryStates()==='0,0,0'&&$('element').textContent==='Select an element',
+      `${boundaryStates()}/${$('element').textContent}`);
+    $('subbasinboundaries').disabled=true;
+    await chooseMode('subbasin');
+    check('mode activation respects a disabled boundary control',
+      boundaryStates()==='0,0,0',boundaryStates());
+    await chooseMode('element');
+    $('subbasinboundaries').disabled=false;
+    $('domainboundary').click();
+    $('boundaries').click();
     pointer(...screen(center));
     await waitFor(()=>selectedIds.size===1&&selectedIds.has(1)&&selectedData,
       'element selection after geographic modes');
+    const firstGeometry=geometry.find(item=>item.id===1);
+    const originalZoneId=firstGeometry.subbasin;
+    const originalUnassignedName=manifest.subbasins['-99'];
+    firstGeometry.subbasin=-99;
+    manifest.subbasins['-99']='Unassigned (ZoneBudget -99)';
+    refreshSelectionContext();
+    const visibleSelectionText=[...$('selectioncontext').childNodes]
+      .filter(node=>node.nodeType===Node.TEXT_NODE)
+      .map(node=>node.textContent).join('');
+    check('reserved unassigned ID stays in expandable technical geography',
+      $('selectioncontext').textContent.includes('Unassigned')&&
+      !visibleSelectionText.includes('ZoneBudget ID -99')&&
+      $('selectioncontext').querySelector('.selection-geography')?.textContent
+        .includes('ZoneBudget ID -99'),
+      $('selectioncontext').textContent);
+    firstGeometry.subbasin=null;
+    refreshSelectionContext();
+    check('missing geographic assignment remains distinct from an unassigned ID',
+      !$('selectioncontext').textContent.includes('undefined')&&
+      !$('selectioncontext').querySelector('.selection-geography')&&
+      !$('selectioncontext').textContent.includes('Unassigned'),
+      $('selectioncontext').textContent);
+    firstGeometry.subbasin=originalZoneId;
+    if(originalUnassignedName===undefined)delete manifest.subbasins['-99'];
+    else manifest.subbasins['-99']=originalUnassignedName;
+    refreshSelectionContext();
+
+    $('syncchart').checked=true;
+    $('metric').value='group:ag';
+    syncChart();
+    const matchedRow=chartState.rows.find(row=>row.date==='2019-01-01');
+    const matchedGroup=chartState.groupsNow[0];
+    check('map matching selects and combines configured nonponded members',
+      document.querySelectorAll('.cat:checked').length===2&&
+      matchedGroup?.id==='group:ag'&&valueFor(matchedRow,matchedGroup)===33,
+      chartState.groupsNow.map(group=>[group.id,group.codes,
+        matchedRow&&valueFor(matchedRow,group)]));
+    $('nonpondedgroup').click();
+    const separateRow=chartState.rows.find(row=>row.date==='2019-01-01');
+    check('disabled combination expands an exact matched group into its constituents',
+      !$('nonpondedgroup').checked&&
+      document.querySelectorAll('.cat:checked').length===2&&
+      chartState.groupsNow.map(group=>group.id).join('|')===
+        'nonponded:OR|nonponded:GR'&&
+      chartState.groupsNow.map(group=>valueFor(separateRow,group)).join(',')==='11,22',
+      chartState.groupsNow.map(group=>[group.id,group.codes,
+        separateRow&&valueFor(separateRow,group)]));
+    $('nonpondedgroup').click();
+    const recombinedRow=chartState.rows.find(row=>row.date==='2019-01-01');
+    check('recombination sums each selected crop once',
+      chartState.groupsNow.length===1&&
+      chartState.groupsNow[0].id==='group:ag'&&
+      new Set(chartState.groupsNow.flatMap(group=>group.codes)).size===2&&
+      valueFor(recombinedRow,chartState.groupsNow[0])===33,
+      chartState.groupsNow.map(group=>[group.id,group.codes,
+        recombinedRow&&valueFor(recombinedRow,group)]));
+    $('nonpondedgroup').click();
+    $('syncchart').click();
+    $('metric').value='nonponded:AL';
+    $('metric').dispatchEvent(new Event('change',{bubbles:true}));
+    await new Promise(resolve=>setTimeout(resolve,0));
+    check('unmatched map-category changes do not replace manual chart selection',
+      !$('syncchart').checked&&$('metric').value==='nonponded:AL'&&
+      chartState.groupsNow.map(group=>group.id).join('|')===
+        'nonponded:OR|nonponded:GR',
+      chartState.groupsNow.map(group=>group.id));
+    $('syncchart').click();
+    check('enabling map matching selects the chosen individual category',
+      $('syncchart').checked&&$('metric').value==='nonponded:AL'&&
+      chartState.groupsNow.map(group=>group.id).join('|')==='nonponded:AL'&&
+      document.querySelectorAll('.cat:checked').length===1,
+      chartState.groupsNow.map(group=>group.id));
+    $('metric').value='group:ag';
+    $('metric').dispatchEvent(new Event('change',{bubbles:true}));
+    check('map-group changes preserve a disabled combination preference',
+      !$('nonpondedgroup').checked&&
+      chartState.groupsNow.map(group=>group.id).join('|')===
+        'nonponded:OR|nonponded:GR'&&
+      document.querySelectorAll('.cat:checked').length===2,
+      chartState.groupsNow.map(group=>group.id));
+    $('nonpondedgroup').click();
+    document.querySelector('.cat[value="nonponded:OR"]').click();
+    check('manual chart-category changes retain the selected combination setting',
+      $('nonpondedgroup').checked&&
+      chartState.groupsNow.map(group=>group.id).join('|')==='nonponded:GR',
+      chartState.groupsNow.map(group=>group.id));
+    document.querySelector('.cat[value="nonponded:OR"]').click();
+    $('goto').value='2';
+    $('go').click();
+    await waitFor(()=>selectedData?.selectionIds?.[0]===2,'second element selection');
+    check('geographic changes preserve chart combination and series identity',
+      $('nonpondedgroup').checked&&
+      chartState.groupsNow.map(group=>group.id).join('|')==='group:ag'&&
+      new Set(chartState.groupsNow.flatMap(group=>group.codes)).size===2,
+      chartState.groupsNow.map(group=>[group.id,group.codes]));
+    $('goto').value='1';
+    $('go').click();
+    await waitFor(()=>selectedData?.selectionIds?.[0]===1,'first element reselection');
 
     const categories=new Set(manifest.codes.nonponded);
     document.querySelectorAll('.cat').forEach(input=>{
@@ -279,18 +537,334 @@ _BROWSER_PROBE = r"""
       actualRow&&separate.map(group=>[group.id,valueFor(actualRow,group)]));
     check('detail table preserves duplicate-label values',
       [...$('values').querySelectorAll('tr')].slice(1).map(row=>
-        row.querySelectorAll('td')[1].textContent).join(',')==='11.00,22.00,33.00',
+        row.querySelectorAll('td')[1].textContent).join(',')==='33.00,22.00,11.00',
       $('values').textContent);
     chartReadout('2019-07-01','Map date');
-    check('chart readout retains duplicate series',
-      ($('charttip').textContent.match(/Shared:/g)||[]).length===2&&
-      $('charttip').textContent.includes('11 acres')&&
-      $('charttip').textContent.includes('22 acres'),
-      $('charttip').textContent);
+    check('map-date readout stays in the legend until chart inspection',
+      $('charttip').hidden&&$('legend').textContent.startsWith('Map date:'),
+      `${$('charttip').hidden}/${$('legend').textContent.slice(0,30)}`);
+    const sourceIntervalDetails=$('inputdates').querySelector('#source-intervals');
+    check('source intervals are available in expandable input details',
+      !!sourceIntervalDetails&&sourceIntervalDetails.querySelector('summary')&&
+      /inclusive|exclusive/.test(sourceIntervalDetails.textContent)&&
+      !sourceIntervalDetails.open,
+      sourceIntervalDetails?.textContent);
+    check('chart readouts omit detailed source intervals',
+      !/inclusive|exclusive|first retained interval/.test(
+        $('charttip').textContent+$('legend').textContent),
+      `${$('charttip').textContent}/${$('legend').textContent}`);
+    const legendRows=()=>[...$('legend').querySelectorAll('tbody tr')].map(row=>
+      [...row.querySelectorAll('td')].slice(1).map(cell=>cell.textContent));
+    check('dynamic legend is a compact value table with the date shown once',
+      $('legend').querySelectorAll('.chart-legend-date').length===1&&
+      [...$('legend').querySelectorAll('thead th')].map(cell=>cell.textContent)
+        .join('|')==='|Category|Acres|% of selected area'&&
+      $('legend').querySelectorAll('tbody .chart-series-sample').length===3,
+      $('legend').innerHTML.slice(0,300));
+    check('legend table retains duplicate series with category IDs',
+      legendRows().map(row=>row[0]).join('|')===
+        'date|Shared Category IDs nonponded:GR|Shared Category IDs nonponded:OR'&&
+      legendRows().map(row=>row[1]).join(',')==='33,22,11'&&
+      chartState.groupsNow.map(group=>group.id).join('|')===
+        'nonponded:OR|nonponded:GR|nonponded:AL',
+      legendRows());
+    chartReadout('2019-07-01','Chart cursor');
+    const tooltipRows=()=>[...$('charttip').querySelectorAll('.chart-tip-row')].map(row=>[
+      row.querySelector('.chart-tip-name').textContent,
+      row.querySelector('.chart-tip-value').textContent,
+      row.querySelector('.chart-series-sample').dataset.seriesColor
+    ]);
+    const tableDisplayRows=()=>[...$('legend').querySelectorAll('tbody tr')].map(row=>[
+      row.cells[1].textContent.replace(/ Category IDs (.+)$/,' ($1)'),
+      row.cells[2].textContent,
+      row.querySelector('.chart-series-sample').dataset.seriesColor
+    ]);
+    check('tooltip matches table order, values, colors, and duplicate category IDs',
+      JSON.stringify(tooltipRows())===JSON.stringify(tableDisplayRows())&&
+      tooltipRows().length===3,tooltipRows());
+    const sourceGroups=chartState.groupsNow;
+    const sourceRows=chartState.rows;
+    const orderedGroups=[
+      {id:'small',name:'Shared',codes:['nonponded:OR'],color:'#112233'},
+      {id:'large',name:'Large',codes:['nonponded:GR'],color:'#223344'},
+      {id:'tie-first',name:'Tie',codes:['nonponded:AL'],color:'#334455'},
+      {id:'tie-second',name:'Tie',codes:['nonponded:OR'],color:'#445566'},
+      {id:'zero',name:'Covered zero',codes:['nonponded:GR'],color:'#556677'},
+      {id:'unavailable',name:'Unavailable',codes:['nonponded:AL'],color:'#667788'}
+    ];
+    chartState.groupsNow=orderedGroups;
+    chartState.rows=[{date:'2019-07-01',values:new Map([
+      ['small',4],['large',12],['tie-first',7],['tie-second',7],
+      ['zero',0],['unavailable',null]
+    ])}];
+    chartReadout('2019-07-01','Chart cursor');
+    const orderedRows=[...$('legend').querySelectorAll('tbody tr')];
+    check('readout sorts positive acreage, stable ties, covered zero, then unavailable',
+      orderedRows.map(row=>row.dataset.groupId).join('|')===
+        'large|tie-first|tie-second|small|zero|unavailable'&&
+      chartState.groupsNow===orderedGroups&&
+      chartState.groupsNow.map(group=>group.id).join('|')===
+        'small|large|tie-first|tie-second|zero|unavailable'&&
+      orderedRows.every(row=>{
+        const group=orderedGroups.find(item=>item.id===row.dataset.groupId);
+        return row.querySelector('.chart-series-sample').dataset.seriesColor===group.color;
+      }),
+      orderedRows.map(row=>[row.dataset.groupId,
+        row.querySelector('.chart-series-sample').dataset.seriesColor]));
+    chartState.groupsNow=sourceGroups;
+    chartState.rows=sourceRows;
+    chartReadout('2019-07-01','Map date');
+    paintChart();
+    const valueNotes=$('chart-value-notes');
+    check('stepped-interval explanation is in collapsed About these values',
+      valueNotes?.tagName==='DETAILS'&&!valueNotes.open&&
+      valueNotes.querySelector('summary').textContent==='About these values'&&
+      /inclusive/.test(valueNotes.textContent)&&/No coverage/.test(valueNotes.textContent)&&
+      !/inclusive|exclusive/.test($('legend').textContent),
+      valueNotes?.textContent);
+    const originalReadoutGroups=chartState.groupsNow;
+    const originalRows=chartState.rows;
+    const originalSelectedDate=chartState.selectedDate;
+    const cursorX=Math.round($('chart').clientWidth/2);
+    const tipFits=()=>{
+      const tip=$('charttip'),chart=$('chart');
+      const left=tip.offsetLeft-chart.offsetLeft-chart.clientLeft;
+      const top=tip.offsetTop-chart.offsetTop-chart.clientTop;
+      return getComputedStyle(tip).overflowY==='visible'&&
+        tip.scrollHeight<=tip.clientHeight+1&&
+        left>=0&&left+tip.offsetWidth<=chart.clientWidth&&
+        top>=0&&top+tip.offsetHeight<=chart.clientHeight&&
+        (left>cursorX+6||left+tip.offsetWidth<cursorX-6);
+    };
+    // 1-3 series always list values; 4-5 list values only when they fit
+    // comfortably, so the compact test chart may fall back to the summary.
+    for(const [count,modes] of [[1,['values']],[2,['values']],[5,['values','summary']],[20,['summary']]]){
+      chartState.groupsNow=Array.from({length:count},(_,index)=>{
+        return {
+          id:`readout-${index}`,
+          name:`Series ${index+1}`,
+          codes:['nonponded:OR'],
+          color:`hsl(${index*37%360} 65% 42%)`
+        };
+      });
+      chartState.rows=originalRows.map((row,rowIndex)=>({
+        date:row.date,
+        values:new Map(chartState.groupsNow.map((group,index)=>
+          [group.id,100+count-index+rowIndex]))
+      }));
+      const context=$('chart').getContext('2d');
+      const originalArc=context.arc;
+      let markerCount=0;
+      context.arc=function(...arguments_){
+        markerCount++;
+        return originalArc.apply(this,arguments_);
+      };
+      hoverChart({offsetX:cursorX});
+      context.arc=originalArc;
+      const mode=$('charttip').dataset.mode;
+      check(`floating tooltip for ${count} series is compact, unscrolled, and clear of the cursor`,
+        !$('charttip').hidden&&modes.includes(mode)&&
+        $('charttip').querySelectorAll('.chart-tip-row').length===(mode==='values'?count:0)&&
+        (mode==='values'||$('charttip').textContent.includes(`${count} series · values below chart`))&&
+        legendRows().every(row=>row[1]!=='No coverage')&&markerCount===count&&
+        $('legend').querySelectorAll('tbody tr').length===count&&tipFits(),
+        [mode,$('charttip').textContent,$('charttip').offsetLeft,$('charttip').offsetTop,
+          $('charttip').offsetWidth,$('charttip').offsetHeight,cursorX,
+          $('chart').offsetLeft,$('chart').offsetTop,$('chart').clientWidth,$('chart').clientHeight,
+          getComputedStyle($('charttip')).overflowY,$('charttip').scrollHeight,
+          $('charttip').clientHeight,markerCount]);
+    }
+    chartState.groupsNow=originalReadoutGroups;
+    chartState.rows=originalRows;
+    chartState.selectedDate=originalSelectedDate;
+    chartState.groupsNow=[
+      {id:'nonponded:OR',name:'Nonponded',codes:['nonponded:OR']},
+      {id:'urban:urban',name:'Urban',codes:['urban:urban']}
+    ];
+    chartState.rows=chartRows({series:{
+      nonponded:[
+        {effective:'2019-10-01',values:[10,20,30]},
+        {effective:'2020-01-01',values:[0,0,0]}
+      ],
+      urban:[
+        {effective:'2019-04-01',values:[5]},
+        {effective:'2020-04-01',values:[0]}
+      ]
+    }},chartState.groupsNow);
+    chartReadout('2020-01-01','Chart cursor');
+    check('legend keeps covered-zero and unavailable series',
+      legendRows().map(row=>row.slice(0,2).join('/')).join('|')==='Urban/0|Nonponded/No coverage'&&
+      legendRows()[1][2]==='—'&&
+      $('legend').querySelectorAll('tbody tr.chart-value-unavailable').length===1,
+      legendRows());
+    check('tooltip shows covered zero before unavailable, matching the table',
+      tooltipRows().length===2&&JSON.stringify(tooltipRows())===JSON.stringify(tableDisplayRows()),
+      tooltipRows());
+    chartState.groupsNow=originalReadoutGroups;
+    chartState.rows=originalRows;
+    chartState.selectedDate=originalSelectedDate;
+    chartReadout('2019-07-01','Map date');
+    paintChart();
+    const axisGroups=chartState.groupsNow;
+    const axisRows=chartState.rows;
+    const axisDate=chartState.selectedDate;
+    chartState.groupsNow=[
+      {id:'small-acreage',name:'Small acreage',codes:['nonponded:OR'],color:'#123456'}
+    ];
+    chartState.rows=[
+      ['2000-01-01',0.002],['2005-01-01',0.004],['2010-01-01',0.006],
+      ['2015-01-01',0.008],['2020-01-01',0.006],['2024-01-01',0.002]
+    ].map(([date,value])=>({date,values:new Map([['small-acreage',value]])}));
+    chartState.selectedDate='2012-07-01';
+    const axisCanvas=$('chart');
+    const originalChartWidth=axisCanvas.style.width;
+    const axisContext=axisCanvas.getContext('2d');
+    const originalFillText=axisContext.fillText;
+    let capturedTicks=[];
+    let capturedAcreageLabels=[];
+    axisContext.fillText=function(text,x,y,...rest){
+      if(/^\d{4}$/.test(String(text)))capturedTicks.push({text:String(text),x});
+      if(String(text).includes('0.00'))capturedAcreageLabels.push(String(text));
+      return originalFillText.call(this,text,x,y,...rest);
+    };
+    for(const width of [240,372]){
+      axisCanvas.style.width=`${width}px`;
+      capturedTicks=[];
+      capturedAcreageLabels=[];
+      paintChart();
+      const positions=capturedTicks.map(tick=>tick.x);
+      check(`year ticks remain separated at ${width}px chart width`,
+        positions.length>=2&&positions.every((position,index)=>
+          index===0||position-positions[index-1]>=36),
+        capturedTicks);
+      if(width===240)check('small positive acreage receives distinguishable tick precision',
+        capturedAcreageLabels.includes('0.002')&&
+        capturedAcreageLabels.includes('0.004')&&
+        !capturedAcreageLabels.includes('0.0'),
+        capturedAcreageLabels);
+    }
+    axisContext.fillText=originalFillText;
+    axisCanvas.style.width=originalChartWidth;
+    chartState.groupsNow=axisGroups;
+    chartState.rows=axisRows;
+    chartState.selectedDate=axisDate;
+    chartReadout('2019-07-01','Map date');
+    paintChart();
+    const inspectionRows=chartState.rows;
+    const inspectionGroups=chartState.groupsNow;
+    const inspectionMapDate=chartState.selectedDate;
+    chartState.selectedDate='2019-07-01';
+    chartReadout(chartState.selectedDate,'Map date');
+    paintChart();
+    $('chart').focus();
+    $('chart').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
+    const nextBoundary=inspectionRows.find(row=>
+      row.date>'2019-07-01'&&row.date<inspectionRows.at(-1).date)?.date;
+    check('ArrowRight advances to the next exact source boundary',
+      $('chart').dataset.inspectionDate===nextBoundary&&
+      !$('charttip').hidden&&$('legend').dataset.state==='active'&&
+      $('legend').textContent.startsWith('Inspected date:'),
+      `${$('chart').dataset.inspectionDate}/${$('legend').textContent.slice(0,40)}`);
+    $('chart').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true}));
+    const previousBoundary=inspectionRows.filter(row=>
+      row.date<nextBoundary&&row.date<inspectionRows.at(-1).date).at(-1)?.date;
+    check('ArrowLeft moves to the previous exact source boundary',
+      $('chart').dataset.inspectionDate===previousBoundary,
+      `${$('chart').dataset.inspectionDate}/${previousBoundary}`);
+    $('chart').dispatchEvent(new KeyboardEvent('keydown',{key:'End',bubbles:true}));
+    const finalCoveredDate=new Date(Date.parse(inspectionRows.at(-1).date)-1)
+      .toISOString().slice(0,10);
+    check('End stops on the final covered day before the exclusive endpoint',
+      $('chart').dataset.inspectionDate===finalCoveredDate&&
+      $('chart').dataset.inspectionDate<inspectionRows.at(-1).date,
+      `${$('chart').dataset.inspectionDate}/${inspectionRows.at(-1).date}`);
+    $('chart').dispatchEvent(new KeyboardEvent('keydown',{key:'Home',bubbles:true}));
+    check('Home returns to the first chart boundary',
+      $('chart').dataset.inspectionDate===inspectionRows[0].date,
+      `${$('chart').dataset.inspectionDate}/${inspectionRows[0].date}`);
+    chartReadout('2019-10-01','Chart cursor');
+    paintChart('2019-10-01');
+    const originalChartHeight=$('chart').style.height;
+    const originalClientHeight=$('chart').clientHeight;
+    const resizedClientHeight=originalClientHeight+24;
+    const resizedStyleHeight=parseFloat(getComputedStyle($('chart')).height)+24;
+    const resizedCanvasHeight=Math.round(
+      resizedClientHeight*(window.devicePixelRatio||1));
+    $('chart').style.height=`${resizedStyleHeight}px`;
+    window.dispatchEvent(new Event('resize'));
+    const expectedTooltipDate=new Date('2019-10-01T00:00:00Z').toLocaleDateString(
+      'en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
+    await waitFor(()=> $('chart').clientHeight===resizedClientHeight&&
+      $('chart').height===resizedCanvasHeight&&
+      $('chart').dataset.inspectionDate==='2019-10-01'&&
+      $('charttip').dataset.mode==='values','chart resize inspection state');
+    check('chart resize preserves the inspected date, tooltip, and value readout',
+      $('chart').dataset.inspectionDate==='2019-10-01'&&
+      $('chart').height===resizedCanvasHeight&&
+      $('charttip').dataset.mode==='values'&&
+      $('legend').textContent.startsWith('Inspected date:')&&
+      $('charttip').querySelector('.chart-tip-date')?.textContent
+        .startsWith(expectedTooltipDate),
+      JSON.stringify({
+        height:$('chart').clientHeight,
+        canvasHeight:$('chart').height,
+        expectedCanvasHeight:resizedCanvasHeight,
+        date:$('chart').dataset.inspectionDate,
+        state:$('chart').dataset.inspectionState,
+        mode:$('charttip').dataset.mode,
+        heading:$('charttip').querySelector('.chart-tip-date')?.textContent,
+        expectedTooltipDate
+      }));
+    $('chart').style.height=originalChartHeight;
+    window.dispatchEvent(new Event('resize'));
+    await waitFor(()=> $('chart').clientHeight===originalClientHeight&&
+      $('chart').height===Math.round(
+        originalClientHeight*(window.devicePixelRatio||1))&&
+      $('chart').dataset.inspectionDate==='2019-10-01',
+      'chart resize restoration');
+    check('chart resize restoration repaints at the original height',
+      $('chart').height===Math.round(originalClientHeight*(window.devicePixelRatio||1)),
+      `${$('chart').height}/${originalClientHeight}`);
+    $('chart').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+    check('chart keyboard inspection restores the map date',
+      $('chart').dataset.inspectionDate===''&&$('charttip').hidden&&
+      $('legend').dataset.state==='map'&&
+      $('legend').textContent.startsWith('Map date:')&&
+      chartState.selectedDate===inspectionMapDate,
+      `${$('chart').dataset.inspectionDate}/${$('charttip').hidden}`);
+    chartState.rows=inspectionRows;
+    chartState.groupsNow=inspectionGroups;
+    chartState.selectedDate=inspectionMapDate;
     hoverChart({offsetX:100});
-    check('chart hover updates the readout',
-      $('charttip').textContent.startsWith('Chart cursor:'),
+    check('chart hover shows the inspected date in tooltip and legend',
+      !$('charttip').hidden&&$('legend').dataset.state==='active'&&
+      $('charttip').querySelector('.chart-tip-date')!==null&&
+      $('legend').textContent.includes(displayDate($('chart').dataset.inspectionDate)),
       $('charttip').textContent);
+    check('source interval details follow the inspected date',
+      sourceIntervalDetails.querySelector('summary').textContent.includes(
+        displayDate($('chart').dataset.inspectionDate)),
+      sourceIntervalDetails.querySelector('summary').textContent);
+    const inspectedDate=$('chart').dataset.inspectionDate;
+    const inspectedRows=JSON.stringify(legendRows());
+    $('chart').dispatchEvent(new PointerEvent('pointerleave'));
+    check('pointer exit hides the tooltip and retains labelled inspected values',
+      $('charttip').hidden&&$('legend').dataset.state==='retained'&&
+      $('legend').textContent.startsWith(`Last inspected: ${displayDate(inspectedDate)}`)&&
+      JSON.stringify(legendRows())===inspectedRows&&
+      $('chart').dataset.inspectionDate===inspectedDate,
+      `${$('charttip').hidden}/${$('chart').dataset.inspectionDate}/${$('legend').textContent.slice(0,40)}`);
+    $('legend').querySelector('.chart-legend-reset').click();
+    check('Show map date button restores map-date values',
+      $('chart').dataset.inspectionDate===''&&$('legend').dataset.state==='map'&&
+      $('legend').querySelector('.chart-legend-reset')===null,
+      `${$('chart').dataset.inspectionDate}/${$('legend').textContent.slice(0,30)}`);
+    hoverChart({offsetX:100});
+    $('chart').dispatchEvent(new PointerEvent('pointerleave'));
+    $('chart').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+    check('Escape restores map-date values after pointer inspection',
+      $('chart').dataset.inspectionDate===''&&$('legend').textContent.startsWith('Map date:'),
+      `${$('chart').dataset.inspectionDate}/${$('legend').textContent.slice(0,30)}`);
 
     const syntheticGroups=[
       {id:'nonponded:OR',name:'Shared',codes:['nonponded:OR']},
@@ -336,11 +910,49 @@ _BROWSER_PROBE = r"""
     check('configured grouping sums by category ID',
       !!combined&&valueFor(combinedRow,combined)===33,
       combined&&valueFor(combinedRow,combined));
+    const originalModelGroups=manifest.model_configuration.groups;
+    for(const toggleGroup of [
+      {id:'group:rice-fixture',label:'Rice fixture group',chart_toggle:'rice'},
+      {id:'group:refuge-fixture',label:'Refuge fixture group',chart_toggle:'refuge'},
+      {id:'group:native-fixture',label:'Native fixture group',chart_toggle:'native'}
+    ]){
+      toggleGroup.members=['nonponded:OR','nonponded:GR'];
+      toggleGroup.minimum_members=2;
+      toggleGroup.color='#654321';
+      const control=$(toggleGroup.chart_toggle);
+      const priorChecked=control.checked;
+      const priorDisabled=control.disabled;
+      control.disabled=false;
+      manifest.model_configuration.groups=[toggleGroup];
+      $('metric').add(new Option(toggleGroup.label,toggleGroup.id));
+      $('metric').value=toggleGroup.id;
+      control.checked=false;
+      const separateGroups=grouped(toggleGroup.members);
+      check(`${toggleGroup.chart_toggle} off expands the exact map group`,
+        separateGroups.length===2&&
+        separateGroups.map(group=>group.id).join('|')==='nonponded:OR|nonponded:GR',
+        separateGroups.map(group=>group.id));
+      control.checked=true;
+      const enabledGroups=grouped(toggleGroup.members);
+      const enabledRow=chartRows(selectedData,enabledGroups)
+        .find(row=>row.date==='2019-01-01');
+      check(`${toggleGroup.chart_toggle} on combines each member once`,
+        enabledGroups.length===1&&enabledGroups[0].id===toggleGroup.id&&
+        new Set(enabledGroups.flatMap(group=>group.codes)).size===2&&
+        valueFor(enabledRow,enabledGroups[0])===33,
+        enabledGroups.map(group=>[group.id,group.codes,
+          enabledRow&&valueFor(enabledRow,group)]));
+      control.checked=priorChecked;
+      control.disabled=priorDisabled;
+      [...$('metric').options].find(option=>option.value===toggleGroup.id)?.remove();
+    }
+    manifest.model_configuration.groups=originalModelGroups;
+    $('metric').value='group:ag';
     chartReadout('2019-07-01','Map date');
-    check('group label remains literal in chart readout',
-      $('charttip').querySelector('img')===null&&
-      $('charttip').textContent.includes(groupLabel)&&window.__xss!==true,
-      $('charttip').textContent);
+    check('group label remains literal in chart legend',
+      $('legend').querySelector('img')===null&&
+      $('legend').textContent.includes(groupLabel)&&window.__xss!==true,
+      $('legend').textContent);
 
     manifest.model_configuration.groups=[
       ...manifest.model_configuration.groups,
@@ -379,13 +991,17 @@ _BROWSER_PROBE = r"""
       identityGroups.map(group=>valueFor(identityRow,group)).join(',')==='11,22,33',
       identityGroups.map(group=>[group.id,group.name,
         identityRow&&valueFor(identityRow,group)]));
-    chartReadout('2019-07-01','Map date');
+    hoverChart({offsetX:100});
     check('Unicode, quoted, ampersand, and markup-like labels remain literal',
       $('values').querySelector('img')===null&&
       $('charttip').querySelector('img')===null&&
-      $('charttip').textContent.includes(literalCategoryLabel)&&
+      $('legend').querySelector('img')===null&&
+      ($('charttip').textContent.includes(literalCategoryLabel)||
+        $('charttip').dataset.mode==='summary')&&
+      $('legend').textContent.includes(literalCategoryLabel)&&
       $('values').textContent.includes(literalCategoryLabel)&&
       window.__xss!==true,$('charttip').textContent);
+    chartReadout(chartState.selectedDate,'Map date');
 
     $('nonpondedgroup').checked=false;
     renderDetail();
@@ -411,13 +1027,29 @@ _BROWSER_PROBE = r"""
       firstInterval.get('nonponded:GR')===22&&
       firstInterval.get('nonponded:AL')===33,
       [...firstInterval]);
-    await exportChart();
+    const originalFillRect=CanvasRenderingContext2D.prototype.fillRect;
+    let sharedExportBackground=false;
+    CanvasRenderingContext2D.prototype.fillRect=function(...args){
+      originalFillRect.apply(this,args);
+      if(this.canvas!==$('chart')&&this.canvas!==$('map')&&
+        this.canvas.width>1&&this.canvas.height>1){
+        const background=[...this.getImageData(1,1,1,1).data].slice(0,3).join(',');
+        if(background==='245,230,215')sharedExportBackground=true;
+      }
+    };
+    try{
+      await exportChart();
+    }finally{
+      CanvasRenderingContext2D.prototype.fillRect=originalFillRect;
+    }
     const png=window.__downloadBlob;
     const pngBytes=new Uint8Array(await png.arrayBuffer());
     check('PNG chart export produces image bytes',
       png.type==='image/png'&&pngBytes.length>100&&
       [137,80,78,71].every((byte,index)=>pngBytes[index]===byte),
       `${png.type}, ${pngBytes.length} bytes`);
+    check('PNG chart export uses the shared tokenized plot painter',
+      sharedExportBackground,sharedExportBackground);
     URL.createObjectURL=originalCreate;
     URL.revokeObjectURL=originalRevoke;
     HTMLAnchorElement.prototype.click=originalClick;
@@ -485,8 +1117,13 @@ _UNCONFIGURED_BROWSER_PROBE = r"""
   const pointer=(x,y)=>{
     const canvas=$('map');
     canvas.setPointerCapture=()=>{};
-    canvas.onpointerdown({button:0,pointerId:51,offsetX:x,offsetY:y,shiftKey:false});
-    canvas.onpointerup({button:0,pointerId:51,offsetX:x,offsetY:y,shiftKey:false});
+    const rect=canvas.getBoundingClientRect();
+    for(const type of ['pointerdown','pointerup']){
+      canvas.dispatchEvent(new PointerEvent(type,{
+        bubbles:true,cancelable:true,pointerId:51,pointerType:'mouse',button:0,
+        clientX:rect.left+x,clientY:rect.top+y
+      }));
+    }
   };
   try{
     await waitFor(()=>typeof manifest!=='undefined'&&manifest&&geometry.length===2&&
@@ -687,6 +1324,13 @@ _LAYOUT_BROWSER_PROBE = r"""
     check('principal controls are visible without scrolling',
       controls.every(rect=>rect.width>0&&rect.top>=header.bottom-1&&rect.bottom<=height),
       JSON.stringify(controls));
+    const explore=$('explore-panel');
+    metrics.explorePanel={height:explore.clientHeight,scrollHeight:explore.scrollHeight,
+      categoryHeight:$('categories').clientHeight,
+      categoryScrollHeight:$('categories').scrollHeight};
+    if(!narrow)check('primary explore controls do not require panel scrolling',
+      explore.scrollHeight<=explore.clientHeight+1,
+      JSON.stringify(metrics.explorePanel));
     const map=box('map');
     metrics.map=map;
     check('map workspace has a usable rendered size',
@@ -704,13 +1348,53 @@ _LAYOUT_BROWSER_PROBE = r"""
     const canvas=$('map');
     canvas.setPointerCapture=()=>{};
     const [x,y]=screen(center);
-    canvas.onpointerdown({button:0,pointerId:43,offsetX:x,offsetY:y,shiftKey:false});
-    canvas.onpointerup({button:0,pointerId:43,offsetX:x,offsetY:y,shiftKey:false});
+    canvas.dispatchEvent(new PointerEvent('pointerdown',{
+      bubbles:true,cancelable:true,pointerId:43,pointerType:'mouse',button:0,
+      clientX:canvas.getBoundingClientRect().left+x,
+      clientY:canvas.getBoundingClientRect().top+y
+    }));
+    canvas.dispatchEvent(new PointerEvent('pointerup',{
+      bubbles:true,cancelable:true,pointerId:43,pointerType:'mouse',button:0,
+      clientX:canvas.getBoundingClientRect().left+x,
+      clientY:canvas.getBoundingClientRect().top+y
+    }));
     await waitFor(()=>selectedData&&chartState,'layout chart selection');
     const chart=box('chart');
     metrics.chart=chart;
     check('chart has a usable rendered size',chart.width>=240&&chart.height>=150,
       JSON.stringify(chart));
+    const selectedPanel=()=>{
+      const detail=$('detail');
+      const bounds={
+        height:detail.clientHeight,scrollHeight:detail.scrollHeight,
+        chart:box('chart'),downloads:box('exportcontrols'),legend:box('legend')
+      };
+      return bounds;
+    };
+    metrics.selectedPanel=selectedPanel();
+    if(width===1536)check('one-series history and downloads fit without right-panel scrolling',
+      metrics.selectedPanel.scrollHeight<=metrics.selectedPanel.height+1&&
+      metrics.selectedPanel.chart.bottom<=box('detail').bottom&&
+      metrics.selectedPanel.downloads.bottom<=box('detail').bottom&&
+      metrics.selectedPanel.legend.bottom<=box('detail').bottom,
+      JSON.stringify(metrics.selectedPanel));
+    if(width===1536){
+      $('syncchart').click();
+      $('clear').click();
+      for(const category of [...document.querySelectorAll('.cat')].slice(0,3)){
+        category.click();
+      }
+      if($('nonpondedgroup').checked)$('nonpondedgroup').click();
+      await waitFor(()=>chartState?.groupsNow.length===3,
+        'three-series selected chart');
+      metrics.threeSeriesPanel=selectedPanel();
+      check('three-series history and downloads fit without right-panel scrolling',
+        metrics.threeSeriesPanel.scrollHeight<=metrics.threeSeriesPanel.height+1&&
+        metrics.threeSeriesPanel.chart.bottom<=box('detail').bottom&&
+        metrics.threeSeriesPanel.downloads.bottom<=box('detail').bottom&&
+        metrics.threeSeriesPanel.legend.bottom<=box('detail').bottom,
+        JSON.stringify(metrics.threeSeriesPanel));
+    }
     $('about-toggle').click();
     await waitFor(()=>!$('about-panel').hidden&&
       $('about-model').textContent!=='Not recorded','About panel opening');
@@ -1081,7 +1765,7 @@ class BrowserVerificationTests(unittest.TestCase):
             "zones": {
                 "singular": "Test zone",
                 "plural": "Test zones",
-                "names": {"1": "Fixture zone"},
+                "names": {"1": "Fixture zone (5-022.11)"},
             },
         }
         config_path = fixture / "presentation.json"

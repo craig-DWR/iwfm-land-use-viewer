@@ -377,9 +377,19 @@ aside {{
   background: var(--colors-panel-background);
   border-color: var(--colors-panel-border);
 }}
+#explore-panel {{
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  min-height: 0;
+  overflow: hidden;
+}}
 #detail {{
   border-left: 1px solid var(--colors-panel-border);
   border-right: 0;
+  /* Reserve the scrollbar so a growing value table cannot resize the chart
+     under the pointer during inspection. */
+  scrollbar-gutter: stable;
 }}
 #mapwrap {{
   background: var(--colors-map-background);
@@ -430,8 +440,120 @@ fieldset,
   border-radius: var(--spacing-control-radius);
 }}
 #primary {{
-  border-bottom-color: var(--colors-border-subtle);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.35rem 0.5rem;
+  padding: 0 0 0.45rem;
+  border-bottom: 1px solid var(--colors-border-subtle);
   background: var(--colors-panel-background);
+}}
+#primary label {{
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--type-small-text);
+}}
+#primary label:last-child {{
+  grid-column: 1 / -1;
+}}
+#primary select {{
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}}
+.geographic-navigation {{
+  margin: 0;
+  padding: 0 0 0.45rem;
+  border-bottom: 1px solid var(--colors-border-subtle);
+}}
+.geographic-navigation h2 {{
+  margin: 0 0 0.3rem;
+  font-size: var(--type-base-font);
+}}
+.geographic-navigation > label {{
+  display: grid;
+  gap: 0.2rem;
+  margin: 0;
+  font-size: var(--type-small-text);
+  font-weight: 600;
+}}
+.navigation-entry {{
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.3rem;
+}}
+.navigation-entry input {{
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}}
+.navigation-entry button,
+.category-actions button {{
+  margin: 0;
+  padding: 0.2rem 0.55rem;
+  font-size: var(--type-small-text);
+}}
+#navigation-status {{
+  min-height: 0;
+  margin: 0.2rem 0 0;
+  color: var(--colors-status-error);
+  font-size: var(--type-small-text);
+}}
+#navigation-status:empty {{
+  display: none;
+}}
+.compact-check {{
+  margin: 0;
+  font-size: var(--type-small-text);
+}}
+#chartoptions {{
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  margin: 0;
+  padding: 0.45rem;
+}}
+#chartoptions > summary {{
+  margin: -0.15rem 0 0.35rem;
+}}
+#chartoptions fieldset {{
+  margin: 0 0 0.35rem;
+  padding: 0.3rem 0.45rem;
+}}
+#chartoptions fieldset label,
+#categories label {{
+  margin: 0.15rem 0;
+  font-size: var(--type-small-text);
+}}
+#chartoptions > label {{
+  margin: 0 0 0.15rem;
+  font-size: var(--type-small-text);
+}}
+#categorySearch {{
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 0.15rem;
+}}
+#categories {{
+  flex: 1 1 auto;
+  min-height: 4.5rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+}}
+#categories details {{
+  margin: 0.2rem 0;
+  padding: 0.25rem 0.4rem;
+}}
+#categories summary {{
+  font-size: var(--type-small-text);
+  font-weight: 600;
+}}
+.category-actions {{
+  display: flex;
+  gap: 0.3rem;
+  margin-top: 0.25rem;
 }}
 #maplegend {{
   width: var(--map-legend-width);
@@ -452,6 +574,11 @@ fieldset,
   color: var(--colors-primary-text);
   border-color: var(--colors-panel-border);
   border-radius: var(--spacing-control-radius);
+}}
+#tooltip {{
+  max-width: calc(100% - 8px);
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
 }}
 #inputdates,
 .geography-note,
@@ -475,6 +602,408 @@ th {{
 }}
 #zoomrectangle {{
   border-color: var(--colors-map-selection);
+}}
+.map-appearance {{
+  position: absolute;
+  top: var(--spacing-panel-gap);
+  right: var(--spacing-panel-gap);
+  z-index: 5;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(16rem, calc(100% - 1.5rem));
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--colors-panel-border);
+  border-radius: var(--spacing-control-radius);
+  background: var(--colors-panel-background);
+  box-shadow: 0 1px 5px #0003;
+}}
+.map-appearance > summary {{
+  padding: 0.45rem 0.7rem;
+  color: var(--colors-primary-text);
+  font-weight: 600;
+  cursor: pointer;
+}}
+.map-appearance[open] {{
+  width: min(16rem, calc(100% - 1.5rem));
+  padding-bottom: var(--spacing-panel-gap);
+}}
+.map-appearance[open] > summary {{
+  margin-bottom: var(--spacing-panel-gap);
+  border-bottom: 1px solid var(--colors-border-subtle);
+}}
+.map-appearance > label,
+.map-appearance > fieldset {{
+  margin: 0.35rem 0.7rem;
+}}
+.map-appearance fieldset {{
+  padding: 0.35rem 0.55rem;
+}}
+.map-appearance fieldset label {{
+  white-space: normal;
+}}
+.map-opacity-control {{
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.25rem 0.5rem;
+  align-items: center;
+}}
+.map-opacity-control input[type="range"] {{
+  grid-column: 1 / -1;
+  width: 100%;
+  margin: 0;
+}}
+.map-opacity-control span {{
+  color: var(--colors-secondary-text);
+  font-size: var(--type-small-text);
+}}
+#subbasinreference {{
+  display: none !important;
+}}
+.geographic-navigation {{
+  margin: var(--spacing-panel-gap) 0;
+  padding-bottom: var(--spacing-panel-gap);
+  border-bottom: 1px solid var(--colors-border-subtle);
+}}
+.geographic-navigation h2 {{
+  margin: 0 0 0.35rem;
+  font-size: var(--type-base-font);
+}}
+.geographic-navigation label {{
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.35rem;
+  align-items: center;
+  margin: 0;
+}}
+.geographic-navigation label > span {{
+  grid-column: 1 / -1;
+  font-weight: 600;
+}}
+.geographic-navigation input {{
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+}}
+#navigation-status {{
+  min-height: 0;
+  margin: 0.2rem 0 0;
+  color: var(--colors-status-error);
+  font-size: var(--type-small-text);
+}}
+#navigation-status:empty {{
+  display: none;
+}}
+#detail > #element {{
+  margin: 0 0 0.35rem;
+  font-size: var(--type-section-heading);
+}}
+#detail > #element + #selectioncontext {{
+  margin-top: 0;
+}}
+#selectioncontext {{
+  margin: 0 0 0.4rem;
+  font-size: var(--type-small-text);
+}}
+#selectioncontext .selection-geography {{
+  margin-top: 0.2rem;
+  font-size: var(--type-small-text);
+}}
+#selectioncontext .selection-geography > summary {{
+  color: var(--colors-secondary-text);
+  cursor: pointer;
+}}
+#selectioncontext .selection-geography ul {{
+  margin: 0.25rem 0 0;
+  padding-left: 1.25rem;
+}}
+#selectioncontext .selection-geography li + li {{
+  margin-top: 0.15rem;
+}}
+#selectiontools {{
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+  margin-bottom: 0.4rem;
+}}
+#selectiontools[hidden],
+#chart-section [hidden] {{
+  display: none !important;
+}}
+#zoomselection {{
+  margin-left: auto;
+}}
+#chart-section {{
+  min-width: 0;
+  margin-top: 0.35rem;
+  padding-top: 0.4rem;
+  border-top: 1px solid var(--colors-border-subtle);
+}}
+.chart-section-heading {{
+  display: grid;
+  gap: 0.25rem;
+}}
+#chart-heading {{
+  margin: 0;
+  font-size: var(--type-base-font);
+}}
+#chart-empty {{
+  margin: 0.3rem 0;
+  padding: 0.5rem 0;
+  color: var(--colors-secondary-text);
+  font-size: var(--type-secondary-text);
+}}
+#exportcontrols {{
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0.25rem;
+  margin: 0 0 0.35rem;
+  padding: 0 0 0.35rem;
+  border-bottom: 1px solid var(--colors-border-subtle);
+}}
+#exportcontrols label {{
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.3rem;
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--type-small-text);
+}}
+#exportcontrols select {{
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 0.2rem 0.3rem;
+  font-size: var(--type-small-text);
+}}
+#exportcontrols button {{
+  margin: 0;
+  padding: 0.25rem 0.45rem;
+  font-size: var(--type-small-text);
+  white-space: nowrap;
+}}
+#exportstatus,
+#exportcontrols .export-note {{
+  grid-column: 1 / -1;
+  margin: 0.2rem 0 0;
+}}
+#chartwrap {{
+  overflow: hidden;
+  min-width: 0;
+}}
+#chart {{
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: clamp(180px, 25vh, 240px);
+  border: 1px solid var(--colors-border-subtle);
+  border-radius: var(--spacing-control-radius);
+  touch-action: pan-y;
+}}
+#chart:focus-visible {{
+  outline-offset: -3px;
+}}
+#charttip {{
+  position: absolute;
+  z-index: 4;
+  top: 0;
+  left: 0;
+  width: max-content;
+  max-width: min(17rem, calc(100% - 1rem));
+  min-height: 0;
+  max-height: none;
+  overflow: visible;
+  padding: 0.3rem 0.45rem;
+  border: 1px solid var(--colors-panel-border);
+  box-shadow: 0 1px 5px #0003;
+  font-size: var(--type-small-text);
+  line-height: 1.35;
+  pointer-events: none;
+}}
+#charttip[hidden] {{
+  display: none;
+}}
+.chart-tip-date {{
+  display: block;
+  white-space: nowrap;
+}}
+.chart-tip-unit,
+.chart-tip-summary {{
+  font-weight: 400;
+  color: var(--colors-secondary-text);
+}}
+.chart-tip-summary {{
+  display: block;
+  max-width: 12rem;
+  white-space: normal;
+}}
+.chart-tip-row {{
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  white-space: nowrap;
+}}
+.chart-tip-name {{
+  min-width: 0;
+  max-width: 11rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}}
+.chart-tip-disambiguated {{
+  max-width: 7rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}}
+.chart-tip-value {{
+  flex: none;
+  margin-left: auto;
+  padding-left: 0.6rem;
+  font-variant-numeric: tabular-nums;
+}}
+.chart-series-sample {{
+  display: inline-block;
+  flex: none;
+  width: 1rem;
+  height: 3px;
+  border-radius: 2px;
+  vertical-align: middle;
+}}
+#legend {{
+  margin: 0.35rem 0 0;
+  font-size: var(--type-secondary-text);
+}}
+#legend[hidden] {{
+  display: none;
+}}
+.chart-legend-date {{
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.3rem;
+  margin-bottom: 0.2rem;
+  color: var(--colors-secondary-text);
+}}
+.chart-legend-date strong {{
+  color: var(--colors-primary-text);
+}}
+.chart-legend-reset {{
+  margin-left: auto;
+  padding: 0.05rem 0.45rem;
+  font-size: var(--type-small-text);
+}}
+.chart-value-table {{
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--type-small-text);
+  color: var(--colors-primary-text);
+}}
+.chart-value-table th {{
+  padding: 0.1rem 0.2rem;
+  color: var(--colors-secondary-text);
+  font-weight: 600;
+  text-align: left;
+  vertical-align: bottom;
+}}
+.chart-value-table td {{
+  padding: 0.12rem 0.2rem;
+  text-align: left;
+  vertical-align: top;
+  line-height: 1.3;
+}}
+.chart-value-table th:first-child,
+.chart-value-table td:first-child {{
+  padding-left: 0;
+}}
+.chart-value-table th:last-child,
+.chart-value-table td:last-child {{
+  padding-right: 0;
+}}
+.chart-value-table .chart-value-sample {{
+  width: 1rem;
+}}
+.chart-value-table td.chart-value-sample {{
+  padding-top: 0.45rem;
+}}
+.chart-value-table .chart-value-name {{
+  overflow-wrap: anywhere;
+}}
+.chart-value-table .chart-value-name small {{
+  color: var(--colors-secondary-text);
+  font-size: var(--type-small-text);
+}}
+.chart-value-table .chart-value-number {{
+  width: 1%;
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}}
+.chart-value-table th.chart-value-number {{
+  white-space: normal;
+  min-width: 4.5rem;
+}}
+.chart-value-unavailable td {{
+  color: var(--colors-secondary-text);
+}}
+#chart-value-notes {{
+  margin-top: 0.3rem;
+}}
+#chart-value-notes[hidden] {{
+  display: none;
+}}
+#chart-value-notes > summary {{
+  color: var(--colors-secondary-text);
+  font-size: var(--type-secondary-text);
+  cursor: pointer;
+}}
+#chart-value-notes p {{
+  margin: 0.25rem 0 0;
+  color: var(--colors-secondary-text);
+  font-size: var(--type-small-text);
+}}
+#map-date-values {{
+  margin-top: var(--spacing-panel-gap);
+}}
+#map-date-values > summary {{
+  color: var(--colors-secondary-text);
+  font-size: var(--type-secondary-text);
+  cursor: pointer;
+}}
+#map-date-values #valuedate {{
+  margin: var(--spacing-panel-gap) 0 0.3rem;
+  font-size: var(--type-base-font);
+}}
+#map-date-values table {{
+  margin-bottom: var(--spacing-panel-gap);
+}}
+#detail #inputdates {{
+  margin: var(--spacing-panel-gap) 0;
+}}
+#source-intervals {{
+  margin-top: var(--spacing-panel-gap);
+}}
+#source-intervals > summary {{
+  cursor: pointer;
+  color: var(--colors-secondary-text);
+  font-size: var(--type-secondary-text);
+}}
+#source-interval-list {{
+  margin: 0.35rem 0 0;
+  padding-left: 1.25rem;
+  font-size: var(--type-small-text);
+  overflow-wrap: anywhere;
+}}
+#source-interval-list li + li {{
+  margin-top: 0.25rem;
+}}
+#map:focus-visible {{
+  outline: 3px solid var(--colors-keyboard-focus);
+  outline-offset: -3px;
+}}
+#mapcontrols button[aria-pressed="true"] {{
+  box-shadow: inset 0 0 0 2px var(--colors-map-selection);
 }}
 @media (max-width: {layout["wide_breakpoint_px"]:g}px) {{
   body {{
@@ -526,10 +1055,26 @@ th {{
   /* Keep the map reachable; the explore panel scrolls instead of collapsing controls. */
   aside:not(#detail) {{
     max-height: 50vh;
+    overflow-y: auto;
+  }}
+  #explore-panel {{
+    display: block;
+  }}
+  #chartoptions[open] {{
+    display: flex;
   }}
   #mapwrap {{
     height: var(--layout-map-height);
     min-height: var(--layout-map-min-height);
+  }}
+  .map-appearance {{
+    max-width: calc(100% - 1.5rem);
+  }}
+  .map-appearance[open] {{
+    width: min(16rem, calc(100% - 1.5rem));
+  }}
+  #chart {{
+    height: clamp(200px, 40vh, 300px);
   }}
 }}
 """

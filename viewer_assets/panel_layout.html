@@ -1,0 +1,168 @@
+<main>
+  <aside id="explore-panel" aria-label="Explore land-use inputs">
+    <div id="primary">
+      <label>Explore by
+        <select id="mode">
+          <option value="element">Element</option>
+          <option value="region">Subregion</option>
+          <option value="subbasin">Subbasin</option>
+        </select>
+      </label>
+      <label>Display year (as of July 1)
+        <select id="year"></select>
+      </label>
+      <label>Map category or group
+        <select id="metric"></select>
+      </label>
+    </div>
+    <section id="geographic-navigation" class="geographic-navigation"
+      aria-labelledby="navigation-heading">
+      <h2 id="navigation-heading">Geographic navigation</h2>
+      <label for="goto">
+        <span id="golabel">Go to element</span>
+        <span class="navigation-entry">
+          <input id="goto" type="text" list="gotooptions">
+          <datalist id="gotooptions"></datalist>
+          <button id="go" type="button">Go</button>
+        </span>
+      </label>
+      <p id="navigation-status" role="status" aria-live="polite"></p>
+    </section>
+    <div id="subbasinreference" hidden>
+      <label><span id="zoneReferenceLabel">Subbasin</span>
+        <select id="subbasinjump">
+          <option id="zoneJumpPlaceholder" value="">Choose a subbasin</option>
+        </select>
+      </label>
+    </div>
+    <p id="basincontext" class="geography-note" hidden></p>
+    <label class="compact-check">
+      <input id="percent" type="checkbox"> Map as percent of selected area
+    </label>
+    <label class="compact-check">
+      <input id="syncchart" type="checkbox" checked> Match chart selection to map category
+    </label>
+    <details id="chartoptions" class="panel-options" open>
+      <summary>Chart categories</summary>
+      <fieldset>
+        <legend>Combine chart series</legend>
+        <label><input id="nonpondedgroup" type="checkbox" checked> Nonponded crops</label>
+        <label><input id="rice" type="checkbox" checked> Three rice types</label>
+        <label><input id="refuge" type="checkbox" checked> Two refuge types</label>
+        <label><input id="native" type="checkbox"> Native + riparian vegetation</label>
+      </fieldset>
+      <label for="categorySearch">Find chart category
+        <input id="categorySearch" type="search" placeholder="Search crops and land uses">
+      </label>
+      <div id="categories" aria-label="Land-use categories"></div>
+      <div class="category-actions">
+        <button id="selectall" type="button">Select all</button>
+        <button id="clear" type="button">Clear</button>
+      </div>
+    </details>
+  </aside>
+  <div id="mapwrap">
+    <div id="tiles"></div>
+    <canvas id="map" tabindex="0"
+      aria-label="Interactive land-use map. Use geographic navigation to select a record."></canvas>
+    <div id="mapcontrols" role="group" aria-label="Map controls">
+      <button id="zoomin" type="button" aria-label="Zoom in" title="Zoom in">+</button>
+      <button id="zoomout" type="button" aria-label="Zoom out" title="Zoom out">−</button>
+      <button id="resetzoom" type="button" aria-label="Reset map view" title="Reset view">⌂</button>
+      <button id="boxzoom" type="button" aria-label="Zoom window" title="Zoom window"
+        aria-pressed="false"><span aria-hidden="true">▧</span></button>
+      <button id="boxselect" type="button" aria-label="Select elements by box"
+        title="Draw a box to select elements; Shift adds to selection" aria-pressed="false">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          stroke-width="1.8" aria-hidden="true">
+          <rect x="3" y="3" width="17" height="17" rx="1" stroke-dasharray="3 2"/>
+          <path d="m8 12 3 3 6-7"/>
+        </svg>
+      </button>
+    </div>
+    <div id="toolhint" role="status" hidden></div>
+    <div id="zoomrectangle"></div>
+    <div id="tooltip"></div>
+    <div id="maplegend" aria-live="polite"></div>
+    @@IMAGERY_ATTRIBUTION@@
+    <details id="mapappearance" class="panel-options map-appearance">
+      <summary aria-label="Map appearance controls">Map appearance</summary>
+      @@IMAGERY_CONTROLS@@
+      <fieldset>
+        <legend>Boundary overlays</legend>
+        <label><input id="domainboundary" type="checkbox" checked> Show model-domain outline</label>
+        <label><input id="boundaries" type="checkbox" checked> Show subregion boundaries</label>
+        <label><input id="subbasinboundaries" type="checkbox">
+          <span id="zoneBoundaryLabel">Show subbasin boundaries</span>
+        </label>
+      </fieldset>
+      <label class="map-opacity-control">Land use fill opacity
+        <input id="opacity" type="range" min="0" max="100" value="65">
+        <span id="opacityValue">65%</span>
+      </label>
+    </details>
+  </div>
+  <aside id="detail" aria-label="Selected feature and land-use history">
+    <h2 id="element">Select an element</h2>
+    <p id="selectioncontext" class="geography-note" hidden></p>
+    <div id="selectiontools" hidden>
+      <span id="selectedids"></span>
+      <button id="clearselection" type="button">Clear selection</button>
+      <button id="zoomselection" type="button">Zoom to selection</button>
+    </div>
+    <details id="inputdates" hidden>
+      <summary>Input date details</summary>
+      <p id="periods"></p>
+      <p id="datemethod"></p>
+      <details id="source-intervals">
+        <summary>Source intervals at inspected date</summary>
+        <ul id="source-interval-list"></ul>
+      </details>
+    </details>
+    <section id="chart-section" aria-labelledby="chart-heading">
+      <div class="chart-section-heading">
+        <h3 id="chart-heading">Land-use history</h3>
+        <div id="exportcontrols" hidden>
+          <label for="exportscope">Download data
+            <select id="exportscope">
+              <option value="chart">Charted categories</option>
+              <option value="all">All land-use categories</option>
+            </select>
+          </label>
+          <button id="exportcsv" type="button" disabled>Download CSV</button>
+          <button id="exportpng" type="button" disabled>Save chart (PNG)</button>
+          <p class="export-note">CSV dates use interval start (inclusive) and end (exclusive).</p>
+          <p id="exportstatus" role="status"></p>
+        </div>
+      </div>
+      <p id="chart-empty" role="status">Select a map feature to view its land-use history.</p>
+      <div id="chartwrap" hidden>
+        <canvas id="chart" tabindex="0" role="img"
+          aria-keyshortcuts="ArrowLeft ArrowRight Home End Escape"
+          aria-label="Land-use input history chart. Focus the chart and use the arrow keys to inspect interval values."></canvas>
+        <div id="charttip" role="tooltip" aria-hidden="true" hidden>
+          Hover over the chart to inspect values.
+        </div>
+      </div>
+      <div id="legend" aria-live="polite" aria-label="Current chart values and series"></div>
+      <details id="chart-value-notes" hidden>
+        <summary>About these values</summary>
+        <p>Values are stepped: each source value applies from its effective date (inclusive) until the next source date (exclusive).</p>
+        <p>Percentages use the total acreage of the selected area as the denominator.</p>
+        <p>No coverage means the land-use input does not cover that date; 0 is a covered value of zero.</p>
+        <p>The map displays values on July 1 of the selected map year. Exact source intervals for the inspected date are listed under Input date details.</p>
+      </details>
+      <details id="map-date-values" hidden>
+        <summary>Map-date category values</summary>
+        <h3 id="valuedate">Areas on July 1</h3>
+        <table id="values"></table>
+      </details>
+    </section>
+    <details id="viewerhelp" class="panel-options">
+      <summary>Help</summary>
+      <p>Drag to pan. Scroll or use + and − to zoom. Use the square zoom-window control to draw a zoom window.</p>
+      <p>In Element mode, click to select one element. Shift-click to add or remove an element. Use the dashed-box button to select every element the box touches. Hold Shift while starting the box to add to your selection. Escape cancels a box tool. Up to 500 elements can be selected.</p>
+      @@IMAGERY_HELP@@
+    </details>
+  </aside>
+</main>

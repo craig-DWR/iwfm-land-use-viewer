@@ -4,7 +4,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from viewer_renderer import render_viewer
+from viewer_renderer import (
+    _replace_legacy_boundary_drawing,
+    _replace_main_layout,
+    render_viewer,
+)
 
 
 class ViewerRendererTests(unittest.TestCase):
@@ -35,6 +39,57 @@ class ViewerRendererTests(unittest.TestCase):
             self.assertNotIn("@@IMAGERY_", html)
             self.assertIn("function chartRows(", html)
             self.assertIn("function exportFilename(", html)
+
+    def test_l43_interactions_are_embedded_before_viewer_startup(self):
+        for imagery in ["current", "historical-naip"]:
+            html = render_viewer(imagery=imagery)
+            self.assertEqual(html.count("@@L43_INTERACTIONS@@"), 0)
+            self.assertEqual(html.count("(function installL43Interactions()"), 1)
+            self.assertLess(
+                html.index("(function installL43Interactions()"),
+                html.index("init().catch(e=>"),
+            )
+
+    def test_panel_structure_is_rendered_before_viewer_startup(self):
+        for imagery in ["current", "historical-naip"]:
+            html = render_viewer(imagery=imagery)
+            for element_id in (
+                "explore-panel",
+                "geographic-navigation",
+                "mapappearance",
+                "chart-section",
+                "source-intervals",
+                "map-date-values",
+            ):
+                self.assertEqual(html.count(f'id="{element_id}"'), 1)
+            self.assertIn('<button id="zoomselection" type="button">', html)
+            self.assertIn('aria-label="Zoom window"', html)
+            self.assertNotIn('document.createElement("section")', html)
+            self.assertNotIn("function drawWithBoundaryLayers", html)
+            self.assertEqual(
+                html.count("if(window.drawL43Boundaries)window.drawL43Boundaries();"), 1
+            )
+
+    def test_panel_and_boundary_template_contracts_fail_closed(self):
+        for template in ("", "<main>one</main><main>two</main>"):
+            with self.subTest(template=template), self.assertRaisesRegex(ValueError, "main layout"):
+                _replace_main_layout(template, "<main>replacement</main>")
+
+        start = (
+            "for(const [enabled,edges] of "
+            "[[$('boundaries').checked,regionEdges],[$('subbasinboundaries').checked,subbasinEdges]])"
+        )
+        end = "ctx.lineWidth=2.5;ctx.stroke()}"
+        legacy = f"function draw(){{{start}boundary drawing;{end}}}"
+        replaced = _replace_legacy_boundary_drawing(legacy)
+        self.assertIn("if(window.drawL43Boundaries)window.drawL43Boundaries();", replaced)
+        self.assertNotIn(start, replaced)
+        for template in (legacy.replace(start, "", 1), legacy + legacy):
+            with (
+                self.subTest(template=template),
+                self.assertRaisesRegex(ValueError, "map-boundary"),
+            ):
+                _replace_legacy_boundary_drawing(template)
 
     def test_invalid_imagery_is_actionable(self):
         with self.assertRaisesRegex(ValueError, "Unsupported imagery mode"):
