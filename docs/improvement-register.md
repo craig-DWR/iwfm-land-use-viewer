@@ -1016,12 +1016,115 @@ adopting any of these conventions.
   passed on Windows 2025 with pinned CPython 3.13.13, dependency integrity
   and Ruff checks, and 146 maintained tests without skips. Actual Edge
   158.0.4370.45 returned 25 passing browser records and 955 passing assertions.
-- **Remaining L4.4b provenance work:** Period selection does not establish
-  portable build provenance. Record software and build-revision identification
-  under LU-13 and the applicable provenance design; retain the previously
-  specified configuration, input, template, dependency, validation, and
-  generated-artifact records and safe-distribution review. L4.4b has not
-  started.
+- **L4.4b.1 export modernization (accepted after L4.4b.1b):** Replace the
+  separate CSV scope selector/download action with a compact accessible scope
+  disclosure; organize CSV output analytical-first, preserve available
+  numeric precision, warn and ask before exporting formula-risk text, and use
+  portable dataset-aware filenames. Produce standalone technical PNG figures
+  through the shared chart painter, retaining selection, dataset, coverage,
+  dates, units, and category colors while excluding transient inspection
+  state. Preserve source values, intervals, category identity, chart behavior,
+  and deployment modes. This bounded candidate does not implement a portable
+  provenance architecture.
+- **L4.4b.1a corrections (reviewed favorably; refined by L4.4b.1b):** E01 keeps the CSV scope menu compact, responsive, and within its
+  actual hit area. E02 uses export-specific technical-figure typography and an
+  adaptive multi-column legend. E03 detects formula-risk text, including
+  tabs, line breaks, and invisible prefixes, and requires confirmation before
+  export. E04 uses canonical dataset-aware `landuse` filenames while
+  retaining compatible configured prefixes. Focused browser regressions cover
+  these behaviors and the distinction between unavailable coverage and a
+  covered zero. E05 contains actual operational exports for Element 5272's
+  combined rice series, Subbasin 18's three rice categories, and Element
+  32064's 20 nonponded categories, plus a restricted-period viewer. The
+  July 1, 2024 readout for Element 32064 contains 13 positive values and seven
+  covered zeros. The examples, refreshed standalone viewers, screenshots,
+  maintained-suite log, structured browser records, deployment log, and
+  artifact identities are retained in the external review evidence. No
+  operational inputs were rebuilt; the accepted SQLite and manifest hashes
+  remain unchanged.
+- **L4.4b.1a verification (not owner acceptance):** The maintained suite
+  passed 146 tests, including 50 actual Chrome and Edge browser records with
+  2,158 successful assertions and no skipped tests. Six standard-library-only
+  deployment tests passed under `python -S`; Ruff reported 27 files already
+  formatted. `git diff --check` exited successfully, with only working-copy
+  CRLF-to-LF notices for three modified files.
+- **Owner manual export verification:** The owner manually generated and
+  reviewed a Kings Subbasin technical figure with 20 nonponded series and an
+  all-category analytical CSV from the L4.4b.1a viewer. These ordinary
+  browser downloads establish operational download functionality and
+  motivated the L4.4b.1b refinements.
+- **L4.4b.1b dispositions (conditionally accepted after hosted CI):**
+  - E01: The compact CSV scope menu and the Element IDs CSV button are
+    hit-tested within the panel. Actual pointer activation of the PNG,
+    both analytical CSV scopes, and the membership CSV was exercised with
+    trusted pointer input; the captured Blob payloads match ordinary
+    browser downloads byte for byte. Programmatic handler invocation remains
+    separately covered by the maintained browser tests.
+  - E02: Technical PNG figures use a "Land use history — <selection>"
+    title, a model, version, and calendar-period subtitle, non-overlapping
+    title, context, legend, plot, and footer blocks, 1/2/5-preferred acreage
+    scales with four to six intervals, an "Acreage (acres)" axis title,
+    year labels kept within the plot (including an endpoint tick), and a
+    footer that retains declared dataset limitations and the gap wording.
+  - E03: Formula-risk detection also covers whitespace preceding a tab or
+    line break without a formula prefix. Cancellation and explicit
+    confirmation remain verified; harmless text and numeric fields are
+    unchanged. Spreadsheet safety is not guaranteed.
+  - E04: Filenames omit the redundant legacy `C2VSimFG_v1_5_landuse`
+    prefix, retain intentional custom prefixes, omit zone descriptions that
+    only repeat the identifier, and identify selections of more than ten
+    elements by count and a 12-digit hash.
+  - E05: Final operational evidence uses the unchanged accepted snapshot
+    and historical-reference declaration: single-series, Kings 6- and
+    25-series, and bounded 2019–2022 PNG figures; Kings all-category and
+    element-membership CSVs; and a 45-element multi-element selection.
+  - E06: Analytical CSVs replace the repeated `element_ids` column with
+    `selection_identity` and `selected_element_count`. The Kings
+    all-category CSV fell from 8,136,017 to 775,465 bytes with identical
+    analytical columns across all 588 records.
+- **Analytical CSV and element-membership conventions:** One analytical row
+  per interval and series retains intervals, category identity, acres,
+  percentages, coverage status, and source-interval details.
+  `selection_identity` has the form `<type>:<key>|elements:<n>|fnv1a64:<hash>`
+  for a single element, subregion, or zone, and
+  `elements|elements:<n>|fnv1a64:<hash>` for multi-element selections; the
+  64-bit FNV-1a hash
+  of the dataset, selection type and key, and sorted unique element IDs is a
+  compact consistency check, not a cryptographic identity. A separate
+  Element IDs CSV lists one row per element with the same identity, element
+  area, subregion, and zone assignment status (`assigned`, `unassigned`, or
+  `zones_not_configured`). Export stops with an error if membership and
+  selection disagree.
+- **L4.4b.1b implementation and verification:** Commit
+  `19a51664ca6a0aade6cf9f3d98461a1fe4d16502` passed 146 maintained tests
+  locally without skips, including 50 actual Chrome/Edge browser records
+  with 2,338 passing assertions, six standard-library-only deployment
+  tests, Ruff formatting, and `git diff --check`. Hosted
+  [run 48639138040](https://github.com/craig-DWR/iwfm-land-use-viewer/actions/runs/48639138040)
+  passed on attempt 2
+  ([job 149488520426](https://github.com/craig-DWR/iwfm-land-use-viewer/actions/runs/48639138040/job/149488520426))
+  on Windows 2025 with pinned CPython 3.13.13, dependency integrity and Ruff
+  checks, and 146 maintained tests without skips. Actual Edge 158.0.4370.61
+  returned 25 passing browser records and 1,169 passing assertions. Attempt 1
+  ([job 149483573672](https://github.com/craig-DWR/iwfm-land-use-viewer/actions/runs/48639138040/job/149483573672))
+  failed only because one restricted-coverage probe exceeded its 10-second
+  startup wait; it recorded no browser errors, and the unchanged commit passed
+  on rerun. The accepted
+  SQLite and manifest hashes remained unchanged, and no operational inputs
+  were rebuilt.
+- **Remaining L4.4b.2 requirements:** Portable build and export provenance,
+  safe output publication and overwrite protection, backup and recovery
+  behavior, and distribution review of embedded metadata remain open and
+  depend on the owner's D06 decisions.
+- **D06 proposal — Portable provenance and safe output publication (awaiting
+  owner approval):** The standalone
+  [D06 decision proposal](d06-decision-proposal.md) considers separate
+  snapshot-build and viewer-export provenance records, safe portable viewer
+  metadata, output-publication protections, and failure-injection acceptance
+  tests. It keeps declared dataset identity separate from verified facts,
+  identifies external inputs by role and hash rather than copying them, and
+  excludes personal paths and credentials. It is not approval to change
+  project or manifest schemas, public command behavior, or output publication.
 - **Configuration defaults (owner direction, December 7, 2026):** In
   coordination with LU-03, evaluate explicit ZoneBudget file selection and
   consequential model-specific defaults. Do not apply C2VSimFG-specific
@@ -1320,7 +1423,7 @@ adopting any of these conventions.
   configured styling and geographic terminology. Omit zone-boundary entries
   when the model has no zone assignments. Consider the same convention for
   the diversion viewer and a future Interface Standard v1.1. This requirement
-  is recorded only; it is not implemented by L4.4a.
+  remains deferred; L4.4b.1 does not implement it.
 
 ### LU-13 — Release, licensing, technical documentation, and maintenance practices
 
@@ -1365,7 +1468,9 @@ The proposed sequence is L4.1 browser verification and safe-rendering
 foundation; L4.2 configuration and shared visual foundation; L4.3 maps,
 geographic controls, and chart presentation; and L4.4 export capabilities and
 integrated interface acceptance. L4.3 and L4.4a are accepted.
-L4.4b provenance work has not started. V10 is assigned to L4.4c.
+L4.4b.1 export modernization is accepted. The D06 provenance and safe-output
+proposal awaits owner approval, and L4.4b.2 has not started. V10 is assigned
+to L4.4c.
 LU-03 remains closed. LU-06, LU-11, LU-12, and LU-13 remain open for external
 user acceptance, JavaScript maintainability, export work, portable
 provenance, integrated verification, and
