@@ -130,6 +130,32 @@
         "about-reader",
         reader.name && reader.version ? `${reader.name} ${reader.version}` : null
       );
+      const software = manifest.viewer_software || {};
+      setText(
+        "about-software",
+        software.name
+          ? `${software.name}${software.version ? ` ${software.version}` : ""}`
+          : null
+      );
+      const provenance = manifest.portable_provenance || {};
+      const revisionLabel = revision => {
+        if (revision?.status !== "available" || !revision.revision) return "Unavailable";
+        const workingTree = revision.dirty === true
+          ? "modified working tree"
+          : revision.dirty === false
+            ? "clean working tree"
+            : "working-tree state unavailable";
+        return `${revision.revision} (${workingTree})`;
+      };
+      setText("about-revision", revisionLabel(provenance.build_revision));
+      setText("about-export-revision", revisionLabel(provenance.export_revision));
+      setText("about-serving-revision", revisionLabel(provenance.serving_revision));
+      setText(
+        "about-provenance",
+        provenance.snapshot_build_provenance === "available"
+          ? "Available and matched to this snapshot; original inputs were not reverified"
+          : "Unavailable; original inputs were not reverified"
+      );
       const presentation = manifest.viewer_presentation || {};
       setText(
         "about-interface",

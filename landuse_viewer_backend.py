@@ -13,11 +13,13 @@ import gzip
 import hashlib
 import json
 import math
+import os
 import re
 import shutil
 import sqlite3
 import struct
 import sys
+import tempfile
 import zipfile
 from contextlib import closing, contextmanager
 from datetime import date, timedelta
@@ -35,7 +37,31 @@ from model_configuration import (
 )
 from viewer_renderer import render_viewer
 from viewer_metadata import load_dataset_configuration, validate_dataset_configuration
-from viewer_presentation import resolve_viewer_presentation
+from viewer_presentation import presentation_token_asset, resolve_viewer_presentation
+from viewer_provenance import (
+    APPLICATION_NAME,
+    EXPORT_PROVENANCE_FILENAME,
+    SNAPSHOT_PROVENANCE_FILENAME,
+    build_export_provenance,
+    build_snapshot_provenance,
+    portable_metadata,
+    read_snapshot_provenance,
+    snapshot_software_metadata,
+    source_revision,
+    validate_snapshot_payload,
+)
+from viewer_publication import (
+    OWNER_MARKER,
+    file_identity,
+    inventory_files,
+    publish_directory,
+    temporary_directory,
+    validate_distinct_output_paths,
+    validate_output_path,
+    verify_inventory,
+    verify_owner_marker,
+    write_owner_marker,
+)
 
 if TYPE_CHECKING:
     from iwfm_build import AdapterBuild
@@ -671,6 +697,98 @@ def apply_viewer_metadata(manifest: dict, args: argparse.Namespace) -> dict:
     return tokens
 
 
+def _validate_snapshot_directory(directory: Path, *, require_provenance: bool = True) -> dict:
+    """Validate a complete snapshot before it is published or accepted for replacement."""
+    required = {"landuse.sqlite", "manifest.json", "index.html"}
+    allowed = required | {SNAPSHOT_PROVENANCE_FILENAME}
+    if not directory.is_dir() or directory.is_symlink():
+        raise ValueError(f"snapshot directory is unavailable or linked: {directory}")
+    names = {path.name for path in directory.iterdir()}
+    if not required.issubset(names) or names - allowed:
+        raise ValueError(
+            f"snapshot directory must contain only {sorted(required | {SNAPSHOT_PROVENANCE_FILENAME})}; "
+            f"found {sorted(names)}"
+        )
+    if require_provenance and SNAPSHOT_PROVENANCE_FILENAME not in names:
+        raise ValueError(f"snapshot provenance is missing from staged build: {directory}")
+    for name in names:
+        path = directory / name
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"snapshot artifact must be a regular file: {path}")
+
+    manifest_path = directory / "manifest.json"
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise ValueError(f"snapshot manifest is unreadable: {error}") from error
+    reconcile_dates(manifest)
+    if not isinstance(manifest.get("count"), int) or manifest["count"] <= 0:
+        raise ValueError("snapshot manifest has no valid element count")
+    connection = sqlite3.connect(
+        f"file:{(directory / 'landuse.sqlite').resolve()}?mode=ro", uri=True
+    )
+    try:
+        integrity = connection.execute("PRAGMA integrity_check").fetchone()
+        if integrity != ("ok",):
+            raise ValueError(f"snapshot database integrity check failed: {integrity}")
+        element_count = connection.execute("SELECT COUNT(*) FROM elements").fetchone()[0]
+        if element_count != manifest["count"]:
+            raise ValueError(
+                f"snapshot geometry has {element_count} elements; manifest records {manifest['count']}"
+            )
+        database_sources = {
+            source: [
+                row[0]
+                for row in connection.execute(
+                    "SELECT DISTINCT effective FROM areas WHERE source=? ORDER BY effective",
+                    (source,),
+                )
+            ]
+            for source in manifest["dates"]
+        }
+        if database_sources != manifest["dates"]:
+            raise ValueError("snapshot manifest and database source endpoints disagree")
+        for source, endpoints in database_sources.items():
+            for endpoint in endpoints:
+                count = connection.execute(
+                    "SELECT COUNT(*) FROM areas WHERE source=? AND effective=?",
+                    (source, endpoint),
+                ).fetchone()[0]
+                if count != element_count:
+                    raise ValueError(
+                        f"snapshot {source} {endpoint} has {count} elements; expected {element_count}"
+                    )
+        for (encoded,) in connection.execute("SELECT xy FROM elements"):
+            vertices = json.loads(encoded)
+            if not isinstance(vertices, list) or not vertices:
+                raise ValueError("snapshot geometry contains an empty vertex list")
+    finally:
+        connection.close()
+
+    if SNAPSHOT_PROVENANCE_FILENAME in names:
+        read_snapshot_provenance(directory)
+    return manifest
+
+
+def _snapshot_configuration_paths(args) -> dict[str, Path | None]:
+    from viewer_presentation import DEFAULT_DESIGN_TOKENS_PATH
+
+    return {
+        "project_configuration": (
+            Path(args.project_config) if getattr(args, "project_config", None) else None
+        ),
+        "model_presentation": (
+            Path(args.model_config) if getattr(args, "model_config", None) else None
+        ),
+        "dataset_declaration": (
+            Path(args.dataset_config) if getattr(args, "dataset_config", None) else None
+        ),
+        "design_tokens": Path(args.design_tokens)
+        if getattr(args, "design_tokens", None)
+        else DEFAULT_DESIGN_TOKENS_PATH.resolve(),
+    }
+
+
 def build(args: argparse.Namespace, *, imagery: str) -> None:
     """Build a viewer snapshot: landuse.sqlite, manifest.json, and index.html.
 
@@ -691,61 +809,171 @@ def build(args: argparse.Namespace, *, imagery: str) -> None:
     Each source keeps its own endpoints from January 1 of the year before
     ``start_year`` onward, so the first charted interval has a stored start.
     The manifest records this independent source coverage and the common map
-    display coverage from reconcile_dates. Replaces existing snapshot files and
-    prints progress. Raises ValueError for invalid options or inputs.
+    display coverage from reconcile_dates. The complete snapshot is staged on
+    the destination volume and published only after validation.
     """
     from iwfm_build import AdapterBuild, validate_build_options
 
     validate_build_options(args)
+    input_directory = Path(args.input).resolve()
+    output_directory = Path(os.path.abspath(args.output))
+    repository = Path(__file__).resolve().parent
+    if not input_directory.is_dir():
+        raise ValueError(f"--input: directory does not exist: {input_directory}")
+    if getattr(args, "keep_backup", False) and not getattr(args, "overwrite", False):
+        raise ValueError("--keep-backup requires --overwrite")
+
     viewer_metadata = {}
     design_tokens = apply_viewer_metadata(viewer_metadata, args)
     adapter_build = AdapterBuild(args)
-    html = render_viewer(imagery=imagery, design_tokens=design_tokens)
-    input_directory, output_directory = Path(args.input), Path(args.output)
-    output_directory.mkdir(parents=True, exist_ok=True)
-    paths = adapter_build.paths
-    print("Reading geometry...", flush=True)
-    elements = geometry(paths["nodes"], paths["elements"])
-    element_ids = {element[0] for element in elements}
+    if "nonponded" in adapter_build.adapter.sources:
+        adapter_build.adapter.validate_nonponded_codes()
+    paths = adapter_build.discover_input_paths()
+    if getattr(args, "model_directory", None):
+        model_root = Path(args.model_directory).resolve()
+    else:
+        model_root = Path(args.rootzone_main).resolve().parent.parent
     zone_definition = find_zone_definition(input_directory)
-    zone_names, zone_by_element = (
-        subbasins(zone_definition, element_ids) if zone_definition else ({}, {})
+    zone_definition_source = (
+        Path(args.zone_definition_source).resolve()
+        if getattr(args, "zone_definition_source", None)
+        else None
     )
-    if zone_definition:
+    if zone_definition_source is not None:
+        if zone_definition is None:
+            raise ValueError(
+                "--zone-definition-source was supplied but no consumed zone definition was found"
+            )
+        if file_identity(zone_definition_source) != file_identity(zone_definition):
+            raise ValueError(
+                "Configured zone definition and consumed build copy have different identities"
+            )
+    if zone_definition is not None:
         paths["subbasins"] = zone_definition
-    database_path = output_directory / "landuse.sqlite"
-    database_path.unlink(missing_ok=True)
-    with closing(sqlite3.connect(database_path)) as connection:
-        initialize_snapshot_database(connection)
-        write_element_records(connection, elements, zone_by_element, args.utm_zone)
-        source_dates, codes = store_land_use_sources(
-            connection, adapter_build, element_ids, args.start_year
+    configuration_paths = _snapshot_configuration_paths(args)
+
+    def protected_input_paths():
+        return [
+            repository,
+            input_directory,
+            *paths.values(),
+            zone_definition_source,
+            *configuration_paths.values(),
+        ]
+
+    protected_paths = protected_input_paths()
+    output_directory = validate_output_path(
+        output_directory,
+        protected_paths,
+        setting="--output",
+        allow_existing=bool(getattr(args, "overwrite", False)),
+        allow_empty_directory=True,
+        expected_kind="directory",
+    )
+    if output_directory.exists() and any(output_directory.iterdir()):
+        if not getattr(args, "overwrite", False):
+            raise ValueError(
+                f"--output: populated snapshot already exists: {output_directory}; "
+                "use --overwrite only to replace a verified snapshot"
+            )
+        _validate_snapshot_directory(output_directory, require_provenance=False)
+
+    output_directory.parent.mkdir(parents=True, exist_ok=True)
+    stage = temporary_directory(output_directory.parent, ".iwfm-snapshot-stage-")
+    failure = None
+    try:
+        html = render_viewer(imagery=imagery, design_tokens=design_tokens)
+        print("Reading geometry...", flush=True)
+        elements = geometry(paths["nodes"], paths["elements"])
+        element_ids = {element[0] for element in elements}
+        zone_names, zone_by_element = (
+            subbasins(zone_definition, element_ids) if zone_definition else ({}, {})
         )
-        aggregate_groups(connection, "region", codes)
-        if zone_definition:
-            aggregate_groups(connection, "subbasin", codes)
-        manifest = build_manifest(
-            args,
-            paths,
-            len(elements),
-            zone_names,
-            zone_definition,
-            source_dates,
-            codes,
-            adapter_build,
-            viewer_metadata,
+        database_path = stage / "landuse.sqlite"
+        with closing(sqlite3.connect(database_path)) as connection:
+            initialize_snapshot_database(connection)
+            write_element_records(connection, elements, zone_by_element, args.utm_zone)
+            source_dates, codes = store_land_use_sources(
+                connection, adapter_build, element_ids, args.start_year
+            )
+            aggregate_groups(connection, "region", codes)
+            if zone_definition:
+                aggregate_groups(connection, "subbasin", codes)
+            manifest = build_manifest(
+                args,
+                paths,
+                len(elements),
+                zone_names,
+                zone_definition,
+                source_dates,
+                codes,
+                adapter_build,
+                viewer_metadata,
+            )
+            revision = source_revision(repository)
+            manifest["viewer_software"] = snapshot_software_metadata(
+                {
+                    "verified": {
+                        "software": {"name": APPLICATION_NAME, "version": None},
+                        "source_revision": revision,
+                    }
+                }
+            )
+            revision_record = {"verified": {"source_revision": revision}}
+            manifest["portable_provenance"] = portable_metadata(build_record=revision_record)
+            (stage / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+            (stage / "index.html").write_text(html, encoding="utf-8")
+            connection.execute("ANALYZE")
+            connection.commit()
+        _validate_snapshot_directory(stage, require_provenance=False)
+        provenance = build_snapshot_provenance(
+            manifest=manifest,
+            args=args,
+            source_paths=paths,
+            model_root=model_root,
+            configuration_paths=configuration_paths,
+            repository=repository,
+            artifact_directory=stage,
+            design_tokens_path=configuration_paths["design_tokens"],
+            imagery=imagery,
+            source_revision_record=revision,
+            zone_definition_source=zone_definition_source,
         )
-        (output_directory / "manifest.json").write_text(
-            json.dumps(manifest, indent=2), encoding="utf-8"
+        (stage / SNAPSHOT_PROVENANCE_FILENAME).write_text(
+            json.dumps(provenance, indent=2, sort_keys=True) + "\n", encoding="utf-8"
         )
-        (output_directory / "index.html").write_text(html, encoding="utf-8")
-        connection.execute("ANALYZE")
-        connection.commit()
+        _validate_snapshot_directory(stage)
+        backup_paths = publish_directory(
+            stage,
+            output_directory,
+            overwrite=bool(getattr(args, "overwrite", False)),
+            protected_paths=protected_input_paths(),
+            setting="--output",
+            verify_existing=lambda directory: _validate_snapshot_directory(
+                directory, require_provenance=False
+            ),
+            verify_published=_validate_snapshot_directory,
+            keep_backup=bool(getattr(args, "keep_backup", False)),
+        )
+    except Exception as error:
+        failure = error
+        raise
+    finally:
+        if stage.exists():
+            try:
+                shutil.rmtree(stage)
+            except OSError as cleanup_error:
+                detail = f"snapshot staging cleanup failed at {stage}: {cleanup_error}"
+                if failure is not None:
+                    detail = f"{failure}; {detail}"
+                raise RuntimeError(detail) from cleanup_error
     print(
         f"Built {output_directory}: {len(elements):,} elements; "
         f"display years {args.start_year}–{manifest['last_year']}",
         flush=True,
     )
+    for backup in backup_paths:
+        print(f"Previous snapshot retained at: {backup}", flush=True)
 
 
 def active_periods_for_year(manifest: dict, year: int) -> dict[str, str]:
@@ -943,6 +1171,16 @@ def serve(args: argparse.Namespace, *, imagery: str) -> None:
     """
     out = Path(args.output)
     manifest = reconcile_dates(json.loads((out / "manifest.json").read_text()))
+    from viewer_coverage import prepare_export_manifest
+
+    manifest = prepare_export_manifest(manifest, None, None)
+    _, build_record = read_snapshot_provenance(out)
+    repository = Path(__file__).resolve().parent
+    serving_revision = source_revision(repository)
+    manifest["viewer_software"] = snapshot_software_metadata(build_record)
+    manifest["portable_provenance"] = portable_metadata(
+        build_record=build_record, serving_revision=serving_revision
+    )
     design_tokens = apply_viewer_metadata(manifest, args)
     db = out / "landuse.sqlite"
     html = render_viewer(imagery=imagery, design_tokens=design_tokens)
@@ -1190,43 +1428,156 @@ def write_static_export_data(
 def export_web(args: argparse.Namespace, *, imagery: str) -> None:
     """Export an existing snapshot as a static site; viewers need a web server, not Python.
 
-    Writes to ``args.web_output``: ``index.html`` with the static data API,
-    ``manifest.json``, ``geometry.json``, ``years/<Y>.bin.gz`` for each display
-    year (float32 element acreages selected by each source's July 1 map query
-    date, one row per element in ID order with every source's categories in
-    manifest order), float64 subregion and zone histories in
-    ``history/region.json.gz`` and ``history/subbasin.json.gz`` (float64
-    vectors read from the database and serialized as JSON), element histories
-    in ``history/elements/<shard>.json.gz`` (ELEMENT_HISTORY_SHARD_SIZE
-    elements per shard in ID order), and ``README.txt``. Replaces existing
-    ``years`` and ``history`` directories. Raises ValueError if an element
-    lacks a stored vector for a selected endpoint.
+    Writes the complete site, a deterministic inventory sidecar, and an
+    ownership marker to a same-volume staging directory. A populated existing
+    destination is replaceable only when ``--overwrite`` is explicit and its
+    ownership record verifies every existing file.
     """
-    snapshot_directory, out = Path(args.output), Path(args.web_output)
-    manifest = reconcile_dates(json.loads((snapshot_directory / "manifest.json").read_text()))
+    snapshot_directory = Path(args.output).resolve()
+    out = Path(os.path.abspath(args.web_output))
+    repository = Path(__file__).resolve().parent
+    if getattr(args, "keep_backup", False) and not getattr(args, "overwrite", False):
+        raise ValueError("--keep-backup requires --overwrite")
+    protected = [
+        repository,
+        snapshot_directory,
+        snapshot_directory / "landuse.sqlite",
+        snapshot_directory / "manifest.json",
+        snapshot_directory / SNAPSHOT_PROVENANCE_FILENAME,
+    ]
+    for role, configured in (
+        ("dataset_config", getattr(args, "dataset_config", None)),
+        ("design_tokens", getattr(args, "design_tokens", None)),
+    ):
+        if configured:
+            protected.append(Path(configured).resolve())
+    out = validate_output_path(
+        out,
+        protected,
+        setting="--web-output",
+        allow_existing=bool(getattr(args, "overwrite", False)),
+        allow_empty_directory=True,
+        expected_kind="directory",
+    )
+    manifest_path = snapshot_directory / "manifest.json"
+    try:
+        manifest = reconcile_dates(json.loads(manifest_path.read_text(encoding="utf-8")))
+    except (OSError, ValueError) as error:
+        raise ValueError(f"snapshot manifest cannot be read: {error}") from error
+    validate_snapshot_payload(snapshot_directory, manifest)
+    provenance_status, build_record = read_snapshot_provenance(snapshot_directory)
+    from viewer_coverage import prepare_export_manifest
+
+    manifest = prepare_export_manifest(manifest, None, None)
+    export_revision = source_revision(repository)
+    manifest["viewer_software"] = snapshot_software_metadata(build_record)
+    manifest["portable_provenance"] = portable_metadata(
+        build_record=build_record, export_revision=export_revision
+    )
+    token_override = getattr(args, "design_tokens", None)
+    design_tokens_origin, design_tokens_asset = presentation_token_asset(
+        manifest,
+        Path(token_override).resolve() if token_override is not None else None,
+    )
     design_tokens = apply_viewer_metadata(manifest, args)
     html = render_viewer(imagery=imagery, design_tokens=design_tokens)
-    out.mkdir(parents=True, exist_ok=True)
-    for generated in ("years", "history"):
-        if (out / generated).exists():
-            shutil.rmtree(out / generated)
-    (out / "years").mkdir(exist_ok=True)
-    (out / "history" / "elements").mkdir(parents=True, exist_ok=True)
-    db = snapshot_directory / "landuse.sqlite"
-    with closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True)) as connection:
-        write_static_export_data(connection, out, manifest)
-    old = "async function api(path){let r=await fetch(path);if(!r.ok)throw Error(await r.text());return r.json()}"
-    if html.count(old) != 1:
-        raise ValueError("Static API insertion point changed")
-    (out / "index.html").write_text(html.replace(old, STATIC_API), encoding="utf-8")
-    (out / "README.txt").write_text(
-        "IWFM land use explorer. Upload this directory to an HTTPS static web host, preserving every "
-        "relative path. Serve index.html at its root. The site contains model input areas; restrict "
-        "access to authorized viewers. To test locally, open a terminal in the exported website "
-        "directory and run `python -m http.server 8000`, then open `http://localhost:8000/`.\n",
-        encoding="utf-8",
-    )
+
+    out.parent.mkdir(parents=True, exist_ok=True)
+    stage = temporary_directory(out.parent, f".{out.name}.stage-")
+    failure = None
+    try:
+        (stage / "years").mkdir()
+        (stage / "history" / "elements").mkdir(parents=True)
+        db = snapshot_directory / "landuse.sqlite"
+        with closing(sqlite3.connect(f"file:{db.resolve()}?mode=ro", uri=True)) as connection:
+            write_static_export_data(connection, stage, manifest)
+        old = (
+            "async function api(path){let r=await fetch(path);"
+            "if(!r.ok)throw Error(await r.text());return r.json()}"
+        )
+        if html.count(old) != 1:
+            raise ValueError("Static API insertion point changed")
+        (stage / "index.html").write_text(html.replace(old, STATIC_API), encoding="utf-8")
+        (stage / "README.txt").write_text(
+            "IWFM land use explorer. Upload this directory to an HTTPS static web host, preserving every "
+            "relative path. Serve index.html at its root. The site contains model input areas; restrict "
+            "access to authorized viewers. To test locally, open a terminal in the exported website "
+            "directory and run `python -m http.server 8000`, then open `http://localhost:8000/`.\n",
+            encoding="utf-8",
+        )
+        inventory = inventory_files(stage)
+        provenance = build_export_provenance(
+            manifest=manifest,
+            snapshot_directory=snapshot_directory,
+            snapshot_provenance_status=provenance_status,
+            snapshot_provenance=build_record,
+            repository=repository,
+            design_tokens_path=design_tokens_asset,
+            design_tokens_origin=design_tokens_origin,
+            configuration_paths={
+                "dataset_declaration": Path(args.dataset_config).resolve()
+                if getattr(args, "dataset_config", None)
+                else None,
+            },
+            imagery=imagery,
+            static_inventory=inventory,
+            viewer_revision=export_revision,
+        )
+        (stage / EXPORT_PROVENANCE_FILENAME).write_text(
+            json.dumps(provenance, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+        write_owner_marker(stage)
+        _validate_static_export(stage, inventory)
+        backup_paths = publish_directory(
+            stage,
+            out,
+            overwrite=bool(getattr(args, "overwrite", False)),
+            protected_paths=protected,
+            setting="--web-output",
+            verify_existing=verify_owner_marker,
+            verify_published=verify_owner_marker,
+            keep_backup=bool(getattr(args, "keep_backup", False)),
+        )
+    except Exception as error:
+        failure = error
+        raise
+    finally:
+        if stage.exists():
+            try:
+                shutil.rmtree(stage)
+            except OSError as cleanup_error:
+                detail = f"static staging cleanup failed at {stage}: {cleanup_error}"
+                if failure is not None:
+                    detail = f"{failure}; {detail}"
+                raise RuntimeError(detail) from cleanup_error
     print(f"Static browser app written to {out}", flush=True)
+    for backup in backup_paths:
+        print(f"Previous static site retained at: {backup}", flush=True)
+
+
+def _validate_static_export(directory: Path, expected_inventory: list[dict]) -> None:
+    """Validate generated static artifacts and their ownership inventory."""
+    required = {
+        "index.html",
+        "manifest.json",
+        "geometry.json",
+        "README.txt",
+        EXPORT_PROVENANCE_FILENAME,
+        OWNER_MARKER,
+    }
+    names = {path.name for path in directory.iterdir()}
+    if not required.issubset(names) or "years" not in names or "history" not in names:
+        raise ValueError("staged static export is missing required viewer artifacts")
+    verify_inventory(
+        directory,
+        expected_inventory,
+        excluded={EXPORT_PROVENANCE_FILENAME, OWNER_MARKER},
+    )
+    verify_owner_marker(directory)
+    manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+    for year in range(manifest["start_year"], manifest["last_year"] + 1):
+        if not (directory / "years" / f"{year}.bin.gz").is_file():
+            raise ValueError(f"staged static export is missing map year {year}")
 
 
 def main(*, imagery):
@@ -1235,6 +1586,19 @@ def main(*, imagery):
     b = sub.add_parser("build")
     b.add_argument("--input", required=True)
     b.add_argument("--output", required=True)
+    b.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="Replace an existing verified snapshot; default refuses populated destinations",
+    )
+    b.add_argument(
+        "--keep-backup",
+        action="store_true",
+        help="Retain the previous snapshot after an authorized overwrite",
+    )
+    b.add_argument("--zone-definition-source", type=Path, help=argparse.SUPPRESS)
+    b.add_argument("--project-config", type=Path, help=argparse.SUPPRESS)
+    b.add_argument("--model-directory", type=Path, help=argparse.SUPPRESS)
     b.add_argument("--start-year", type=int, default=2000)
     b.add_argument("--dataset-config", type=Path, help="Versioned dataset declaration JSON")
     b.add_argument("--design-tokens", type=Path, help="Complete versioned design-token JSON")
@@ -1256,6 +1620,16 @@ def main(*, imagery):
     e = sub.add_parser("export-web")
     e.add_argument("--output", required=True, help="Built explorer snapshot")
     e.add_argument("--web-output", required=True, help="Destination static site directory")
+    e.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="Replace a verified viewer-owned site; mixed-purpose directories are never replaced",
+    )
+    e.add_argument(
+        "--keep-backup",
+        action="store_true",
+        help="Retain the previous site after an authorized overwrite",
+    )
     e.add_argument("--dataset-config", type=Path, help="Override the declared dataset identity")
     e.add_argument("--design-tokens", type=Path, help="Override the complete design-token asset")
     args = parser.parse_args()
@@ -1273,7 +1647,5 @@ def main(*, imagery):
     }[args.action]
     try:
         action(args)
-    except ValueError as error:
-        if args.action != "build":
-            raise
+    except (ValueError, OSError, RuntimeError) as error:
         parser.exit(2, f"{parser.prog}: {error}\n")

@@ -59,8 +59,9 @@ class BackendResourceTests(unittest.TestCase):
         self.assertTrue(connections[0].closed_by_test)
 
     def test_build_closes_database_when_source_storage_fails(self):
-        root = create_adapter_inputs(self.directory)
-        _, _, preprocessor = create_two_element_mesh(self.directory)
+        input_directory = self.directory / "inputs"
+        root = create_adapter_inputs(input_directory)
+        _, _, preprocessor = create_two_element_mesh(input_directory)
         config = self.directory / "presentation.json"
         config.write_text(
             json.dumps(
@@ -74,7 +75,7 @@ class BackendResourceTests(unittest.TestCase):
             encoding="utf-8",
         )
         args = SimpleNamespace(
-            input=str(self.directory),
+            input=str(input_directory),
             output=str(self.directory / "snapshot"),
             start_year=2019,
             utm_zone=10,
@@ -105,7 +106,7 @@ class BackendResourceTests(unittest.TestCase):
         )
         with (
             patch("landuse_viewer_backend.sqlite3.connect", side_effect=connect),
-            self.assertRaisesRegex(sqlite3.OperationalError, "no such table: elements"),
+            self.assertRaisesRegex(ValueError, "snapshot database validation failed"),
         ):
             landuse_viewer_backend.export_web(args, imagery="current")
         self.assert_closed(connections)
@@ -118,7 +119,7 @@ class BackendResourceTests(unittest.TestCase):
         connect, connections = self.tracked_connect()
         with (
             patch("export_landuse_standalone.sqlite3.connect", side_effect=connect),
-            self.assertRaisesRegex(sqlite3.OperationalError, "no such table: elements"),
+            self.assertRaisesRegex(ValueError, "snapshot database validation failed"),
         ):
             export_landuse_standalone.export(snapshot, viewer, self.directory / "viewer.html")
         self.assert_closed(connections)

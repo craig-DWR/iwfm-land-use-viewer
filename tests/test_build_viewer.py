@@ -1,3 +1,4 @@
+import hashlib
 import json
 import tempfile
 import unittest
@@ -14,6 +15,7 @@ from unittest.mock import patch
 
 from build_viewer import ProjectError, load_project
 from synthetic_inputs import create_adapter_inputs, create_two_element_mesh
+from viewer_publication import inventory_files
 
 
 class ProjectTests(unittest.TestCase):
@@ -102,6 +104,37 @@ class ProjectTests(unittest.TestCase):
                 with self.assertRaisesRegex(ProjectError, message):
                     self.load()
 
+    def test_snapshot_overwrite_is_an_independent_strict_authorization(self):
+        self.config["snapshot_overwrite"] = "true"
+        with self.assertRaisesRegex(ProjectError, "snapshot_overwrite: expected true or false"):
+            self.load()
+        self.config["snapshot_overwrite"] = True
+        snapshot = self.directory / "retained"
+        snapshot.mkdir()
+        (snapshot / "older snapshot").write_text("preserve until staged build", encoding="utf-8")
+        self.config["snapshot_directory"] = "retained"
+        self.assertTrue(self.load().snapshot_overwrite)
+
+    def test_backup_retention_requires_each_artifact_overwrite_authorization(self):
+        self.config["keep_backup"] = True
+        with self.assertRaisesRegex(ProjectError, "keep_backup: requires overwrite=true"):
+            self.load()
+        self.config["overwrite"] = True
+        self.config["snapshot_keep_backup"] = True
+        with self.assertRaisesRegex(
+            ProjectError, "snapshot_keep_backup: requires snapshot_overwrite=true"
+        ):
+            self.load()
+        self.config["snapshot_overwrite"] = True
+        with self.assertRaisesRegex(
+            ProjectError, "snapshot_keep_backup: requires snapshot_directory"
+        ):
+            self.load()
+        self.config["snapshot_directory"] = "retained"
+        project = self.load()
+        self.assertTrue(project.keep_backup)
+        self.assertTrue(project.snapshot_keep_backup)
+
     def test_project_format_two_resolves_model_inputs_and_dataset_declaration(self):
         model = self.directory / "model"
         model.mkdir()
@@ -151,6 +184,69 @@ class ProjectTests(unittest.TestCase):
         self.config["overwrite"] = True
         self.assertTrue(self.load().overwrite)
 
+    def test_project_preflight_protects_indirect_geometry_and_source_inputs(self):
+        from build_viewer import preflight
+
+        original_config = json.loads(json.dumps(self.config))
+        for role in ("node", "element", "component", "acreage"):
+            with self.subTest(role=role), tempfile.TemporaryDirectory() as temporary:
+                self.directory = Path(temporary).resolve()
+                self.path = self.directory / "project.json"
+                self.config = json.loads(json.dumps(original_config))
+                self.prepare_deck()
+                target = self.directory / "viewer.html"
+                if role in ("node", "element"):
+                    source = self.directory / f"{role}s.dat"
+                    source.replace(target)
+                    preprocessor = self.directory / "pp.in"
+                    preprocessor.write_text(
+                        preprocessor.read_text(encoding="utf-8").replace(source.name, target.name),
+                        encoding="utf-8",
+                    )
+                elif role == "component":
+                    source = self.directory / "nonponded.dat"
+                    source.replace(target)
+                    rootzone = self.directory / "root.dat"
+                    rootzone.write_text(
+                        rootzone.read_text(encoding="utf-8").replace(source.name, target.name),
+                        encoding="utf-8",
+                    )
+                else:
+                    source = self.directory / "nonponded_area.dat"
+                    source.replace(target)
+                    component = self.directory / "nonponded.dat"
+                    component.write_text(
+                        component.read_text(encoding="utf-8").replace(source.name, target.name),
+                        encoding="utf-8",
+                    )
+                sentinel = target.read_bytes()
+                self.config.update(output_html=target.name, overwrite=True)
+                project = self.load()
+
+                with self.assertRaisesRegex(ProjectError, "aliases or overlaps protected path"):
+                    preflight(project)
+
+                self.assertEqual(target.read_bytes(), sentinel)
+
+    def test_zone_definition_hardlink_cannot_be_overwritten_as_html(self):
+        self.prepare_deck()
+        zone = self.directory / "ZoneDef_fixture.dat"
+        zone.write_text("1 / ZEXTENT\n1 Fixture zone\n1 1\n2 1\n", encoding="utf-8")
+        output = self.directory / "viewer.html"
+        try:
+            output.hardlink_to(zone)
+        except OSError as error:
+            self.skipTest(f"hard links are unavailable on this filesystem: {error}")
+        sentinel = output.read_bytes()
+        self.config["inputs"]["zone_definition"] = zone.name
+        self.config.update(output_html=output.name, overwrite=True)
+
+        with self.assertRaisesRegex(ProjectError, "aliases or overlaps protected path"):
+            self.load()
+
+        self.assertEqual(zone.read_bytes(), sentinel)
+        self.assertEqual(output.read_bytes(), sentinel)
+
     def test_unsupported_coordinate_settings_are_explicit(self):
         self.config["coordinates"]["units"] = "feet"
         with self.assertRaisesRegex(ProjectError, "coordinates.units.*metres"):
@@ -164,6 +260,11 @@ class ProjectTests(unittest.TestCase):
     def test_snapshot_index_cannot_be_the_final_html(self):
         self.config["snapshot_directory"] = "retained"
         self.config["output_html"] = "retained/index.html"
+        with self.assertRaisesRegex(ProjectError, "conflicts with snapshot_directory"):
+            self.load()
+
+    def test_snapshot_cannot_alias_the_html_provenance_sidecar(self):
+        self.config["snapshot_directory"] = "output/viewer.html.provenance.json"
         with self.assertRaisesRegex(ProjectError, "conflicts with snapshot_directory"):
             self.load()
 
@@ -252,6 +353,26 @@ class ProjectTests(unittest.TestCase):
             self.fail("Both direct builds must produce snapshot manifests")
         current, historical = snapshots
         manifest = json.loads((current / "manifest.json").read_text(encoding="utf-8"))
+        for snapshot in snapshots:
+            provenance = json.loads(
+                (snapshot / "snapshot-provenance.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(provenance["schema_version"], 1)
+            self.assertEqual(provenance["record_type"], "snapshot-build")
+            self.assertEqual(
+                provenance["verified"]["artifacts"]["landuse.sqlite"]["sha256"],
+                hashlib.sha256((snapshot / "landuse.sqlite").read_bytes()).hexdigest(),
+            )
+            serialized = json.dumps(provenance)
+            self.assertNotIn(str(self.directory), serialized)
+            self.assertNotIn("C:\\Users\\", serialized)
+            self.assertEqual(provenance["verified"]["source_revision"]["status"], "available")
+            self.assertEqual(
+                json.loads((snapshot / "manifest.json").read_text(encoding="utf-8"))[
+                    "portable_provenance"
+                ]["snapshot_build_provenance"],
+                "available",
+            )
         self.assertEqual(
             manifest, json.loads((historical / "manifest.json").read_text(encoding="utf-8"))
         )
@@ -287,6 +408,126 @@ class ProjectTests(unittest.TestCase):
                         f"SELECT vals FROM {table} WHERE source='nonponded' AND effective='1979-10-01'"
                     ).fetchone()
                     self.assertEqual(struct.unpack("<ddd", totals), (55.0, 77.0, 99.0))
+
+    def test_snapshot_stage_failures_preserve_previous_complete_snapshot(self):
+        import landuse_viewer_backend
+
+        self.prepare_deck()
+        project = self.load()
+        input_directory = self.directory / "zone-inputs"
+        input_directory.mkdir()
+        snapshot = self.directory / "retained-snapshot"
+        args = SimpleNamespace(
+            reader="iwfm-io",
+            input=str(input_directory),
+            output=str(snapshot),
+            start_year=project.start_year,
+            utm_zone=project.utm_zone,
+            rootzone_main=str(project.rootzone_main),
+            preprocessor_main=str(project.preprocessor_main),
+            simulation_main=None,
+            coverage_start=project.coverage_start,
+            model_config=str(project.presentation_config),
+            model_directory=None,
+            dataset_config=None,
+            design_tokens=None,
+            project_schema_version=project.schema_version,
+            project_config=str(project.config_path),
+            overwrite=False,
+        )
+        landuse_viewer_backend.build(args, imagery=project.imagery)
+        expected = inventory_files(snapshot)
+        failure_points = (
+            ("initialize_snapshot_database", "database construction"),
+            ("build_manifest", "manifest generation"),
+            ("build_snapshot_provenance", "provenance generation"),
+        )
+        for operation, description in failure_points:
+            with self.subTest(operation=operation):
+                args.overwrite = True
+                with patch(
+                    f"landuse_viewer_backend.{operation}",
+                    side_effect=ValueError(f"injected {description} failure"),
+                ):
+                    with self.assertRaisesRegex(ValueError, f"injected {description} failure"):
+                        landuse_viewer_backend.build(args, imagery=project.imagery)
+                self.assertEqual(inventory_files(snapshot), expected)
+                self.assertFalse(list(self.directory.glob(".iwfm-snapshot-stage-*")))
+
+        original_validate = landuse_viewer_backend._validate_snapshot_directory
+        calls = 0
+
+        def fail_final_validation(directory, *, require_provenance=True):
+            nonlocal calls
+            calls += 1
+            if calls == 4:
+                raise ValueError("injected final staged validation failure")
+            return original_validate(directory, require_provenance=require_provenance)
+
+        with patch(
+            "landuse_viewer_backend._validate_snapshot_directory",
+            side_effect=fail_final_validation,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "final staged validation failure"):
+                landuse_viewer_backend.build(args, imagery=project.imagery)
+        self.assertEqual(inventory_files(snapshot), expected)
+        self.assertFalse(list(self.directory.glob(".iwfm-snapshot-stage-*")))
+
+    def test_low_level_snapshot_destination_cannot_overlap_model_inputs(self):
+        import landuse_viewer_backend
+
+        self.prepare_deck()
+        sentinels = {path: path.read_bytes() for path in self.directory.iterdir() if path.is_file()}
+        args = SimpleNamespace(
+            reader="iwfm-io",
+            input=str(self.directory),
+            output=str(self.directory),
+            start_year=2019,
+            utm_zone=10,
+            rootzone_main=str(self.directory / "root.dat"),
+            preprocessor_main=str(self.directory / "pp.in"),
+            simulation_main=None,
+            coverage_start="2018-10-01",
+            model_config=str(self.directory / "presentation.json"),
+            model_directory=None,
+            dataset_config=None,
+            design_tokens=None,
+            project_schema_version=None,
+            project_config=None,
+            overwrite=True,
+        )
+
+        with self.assertRaisesRegex(ValueError, "aliases or overlaps protected path"):
+            landuse_viewer_backend.build(args, imagery="current")
+
+        for path, sentinel in sentinels.items():
+            self.assertEqual(path.read_bytes(), sentinel)
+
+    def test_retained_snapshot_remains_valid_when_viewer_export_fails(self):
+        from build_viewer import build_project
+        import landuse_viewer_backend
+
+        self.prepare_deck()
+        self.config["snapshot_directory"] = "retained-snapshot"
+        project = self.load()
+        actual_run = subprocess.run
+
+        def fail_only_export(command, *args, **kwargs):
+            if any("export_landuse_standalone.py" in str(part) for part in command):
+                raise subprocess.CalledProcessError(1, command)
+            return actual_run(command, *args, **kwargs)
+
+        with patch("build_viewer.subprocess.run", side_effect=fail_only_export):
+            with self.assertRaisesRegex(ProjectError, "snapshot remains at"):
+                build_project(project)
+
+        snapshot = project.snapshot_directory
+        landuse_viewer_backend._validate_snapshot_directory(snapshot)
+        self.assertTrue((snapshot / "snapshot-provenance.json").is_file())
+        self.assertFalse(project.output_html.exists())
+        self.assertFalse(
+            project.output_html.with_name(project.output_html.name + ".provenance.json").exists()
+        )
 
     def test_preflight_rejects_names_for_zones_not_in_definition(self):
         from build_viewer import preflight
@@ -339,6 +580,17 @@ class ProjectTests(unittest.TestCase):
             ["nonponded:OR", "nonponded:GR", "nonponded:AL"],
         )
         self.assertEqual((manifest["start_year"], manifest["last_year"]), (2019, 2019))
+        provenance = manifest["portable_provenance"]
+        self.assertEqual(
+            manifest["viewer_software"]["build_revision"],
+            provenance["build_revision"]["revision"],
+        )
+        self.assertEqual(provenance["build_revision"]["status"], "available")
+        self.assertEqual(provenance["export_revision"]["status"], "available")
+        self.assertIn(
+            provenance["build_revision"]["dirty"],
+            (True, False),
+        )
         self.assertEqual(
             manifest["export_coverage"]["effective"]["chart_end_exclusive"],
             "2020-01-01",
@@ -446,6 +698,95 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(manifest["input_reader"]["name"], "iwfm-io")
         self.assertEqual(manifest["input_reader"]["version"], version("iwfm-io"))
 
+    def test_snapshot_provenance_records_complete_inputs_and_configured_zone_origin(self):
+        from build_viewer import build_project
+
+        self.prepare_deck()
+        rootzone = self.directory / "root.dat"
+        rootzone.write_text(
+            rootzone.read_text(encoding="utf-8").replace(
+                "urban.dat / URBFL",
+                "urban.dat / URBFL\nponded.dat / PFL\nnative.dat / NVRVFL",
+            ),
+            encoding="utf-8",
+        )
+        (self.directory / "ponded.dat").write_text(
+            "ponded_area.dat / LUFLP\n2\nRICE_NFL\nRICE_FL\n / CLWUBUDFL\n / CRZUBUDFL\n"
+            "1\n2 / ROOTRI_FL\n2 / ROOTRI_NFL\n2 / ROOTRI_NDC\n2 / ROOTRF_SL\n"
+            "2 / ROOTRF_PR\n0 60 60 60 60 60\n0 1 1 1 1 1\n0 0 0 0 0 0\n"
+            "0 1 1 1 1 1\ndepth.dat\nops.dat\n0 1 1 1 1 1\n0 1\n"
+            "0 0 0 0 0 0\n0 0 0 0 0 0\n0 0.5 0.2 0.2 0.2 0.2 0.2\n",
+            encoding="utf-8",
+        )
+        (self.directory / "native.dat").write_text(
+            "native_area.dat\n1\n2\n2\n0 60 60 1 1 0\n0 0.2 0.2\n",
+            encoding="utf-8",
+        )
+        for source, values in (
+            ("ponded", "11 22 33 44 55"),
+            ("native", "66 77"),
+        ):
+            (self.directory / f"{source}_area.dat").write_text(
+                f"43560\n1\n0\n / DSSFL\nC data\n09/30/2020_24:00 1 {values}\n2 {values}\n",
+                encoding="utf-8",
+            )
+        zone = self.directory / "ZoneDef_fixture.dat"
+        zone.write_text("1 / ZEXTENT\n1 Fixture zone\n1 1\n2 1\n", encoding="utf-8")
+        self.config["inputs"]["zone_definition"] = zone.name
+        self.config["snapshot_directory"] = "retained"
+        project = self.load()
+
+        build_project(project)
+
+        manifest = json.loads(
+            (project.snapshot_directory / "manifest.json").read_text(encoding="utf-8")
+        )
+        provenance = json.loads(
+            (project.snapshot_directory / "snapshot-provenance.json").read_text(encoding="utf-8")
+        )
+        source_records = manifest["sources"]
+        expected_paths = {
+            "nodes": self.directory / "nodes.dat",
+            "elements": self.directory / "elements.dat",
+            "rootzone_main": self.directory / "root.dat",
+            "preprocessor_main": self.directory / "pp.in",
+            "nonponded": self.directory / "nonponded_area.dat",
+            "nonponded_main": self.directory / "nonponded.dat",
+            "ponded": self.directory / "ponded_area.dat",
+            "ponded_main": self.directory / "ponded.dat",
+            "native": self.directory / "native_area.dat",
+            "native_main": self.directory / "native.dat",
+            "urban": self.directory / "urban_area.dat",
+            "urban_main": self.directory / "urban.dat",
+            "subbasins": zone,
+        }
+        inputs = provenance["verified"]["inputs"]
+        input_by_role = {
+            record.get("manifest_source_role", record["role"]): record for record in inputs
+        }
+        self.assertEqual(set(source_records), set(expected_paths))
+        self.assertEqual(set(input_by_role), set(expected_paths))
+        for role, path in expected_paths.items():
+            with self.subTest(role=role):
+                digest = hashlib.sha256(path.read_bytes()).hexdigest()
+                self.assertEqual(source_records[role]["sha256"], digest)
+                if role != "subbasins":
+                    self.assertEqual(input_by_role[role]["sha256"], digest)
+        zone_record = input_by_role["subbasins"]
+        self.assertEqual(zone_record["role"], "zone_definition")
+        self.assertEqual(zone_record["filename"], zone.name)
+        self.assertEqual(zone_record["consumed_copy"]["status"], "temporary_copy")
+        self.assertEqual(
+            zone_record["consumed_copy"]["sha256"], source_records["subbasins"]["sha256"]
+        )
+        self.assertNotIn(str(self.directory), json.dumps(zone_record))
+        coverage = provenance["verified"]["authoritative_coverage"]
+        self.assertEqual(coverage["start"], "2018-10-01T00:00:00")
+        self.assertEqual(
+            coverage["sources"]["nonponded"]["original_endpoints"],
+            manifest["input_reader"]["sources"]["nonponded"]["original_endpoints"],
+        )
+
     def test_build_metadata_uses_the_adapter_reported_version(self):
         from iwfm_build import AdapterBuild
         from iwfm_input_adapter import UnitBasis
@@ -535,6 +876,9 @@ class ProjectTests(unittest.TestCase):
         else:
             html = Path(command[command.index("--html") + 1])
             html.write_text("complete HTML", encoding="utf-8")
+            html.with_name(html.name + ".provenance.json").write_text(
+                "complete provenance", encoding="utf-8"
+            )
 
     def test_failed_export_preserves_existing_html_and_user_snapshot_directory(self):
         from build_viewer import build_project
@@ -560,7 +904,7 @@ class ProjectTests(unittest.TestCase):
             patch("build_viewer.preflight"),
             patch("build_viewer.subprocess.run", side_effect=fail_export),
         ):
-            with self.assertRaises(subprocess.CalledProcessError):
+            with self.assertRaises(ProjectError):
                 build_project(project)
         self.assertEqual(output.read_bytes(), b"original HTML")
         self.assertTrue(retained.is_dir())
@@ -581,10 +925,49 @@ class ProjectTests(unittest.TestCase):
             patch("build_viewer.preflight"),
             patch("build_viewer.subprocess.run", side_effect=fail_export),
         ):
-            with self.assertRaises(subprocess.CalledProcessError):
+            with self.assertRaises(ProjectError):
                 build_project(project)
         self.assertFalse(project.output_html.exists())
         self.assertFalse(list(project.output_html.parent.glob(".iwfm-viewer-export-*")))
+
+    def test_project_keep_backup_retains_previous_html_and_sidecar(self):
+        from build_viewer import build_project
+
+        self.prepare_deck()
+        output = self.directory / "existing.html"
+        sidecar = Path(str(output) + ".provenance.json")
+        output.write_text("prior viewer", encoding="utf-8")
+        sidecar.write_text("prior provenance", encoding="utf-8")
+        self.config.update(
+            output_html=output.name,
+            overwrite=True,
+            keep_backup=True,
+            snapshot_directory="retained",
+            snapshot_overwrite=True,
+            snapshot_keep_backup=True,
+        )
+        project = self.load()
+        commands = []
+
+        def fake_run(command, *, check):
+            commands.append(command)
+            self.fake_build_and_export(command, check=check)
+
+        with patch("build_viewer.subprocess.run", side_effect=fake_run):
+            build_project(project)
+
+        backups = [
+            path for path in self.directory.iterdir() if ".backup-" in path.name and path.is_file()
+        ]
+        self.assertEqual(
+            {path.read_text(encoding="utf-8") for path in backups},
+            {"prior viewer", "prior provenance"},
+        )
+        self.assertTrue(project.output_html.is_file())
+        self.assertTrue(Path(str(project.output_html) + ".provenance.json").is_file())
+        build_command = commands[0]
+        self.assertIn("--overwrite", build_command)
+        self.assertIn("--keep-backup", build_command)
 
     def test_publication_failure_cannot_leave_a_partial_final_file(self):
         from build_viewer import build_project

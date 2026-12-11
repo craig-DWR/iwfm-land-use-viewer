@@ -10,14 +10,30 @@ import base64
 import gzip
 import importlib.util
 import json
+import os
 import sqlite3
+import shutil
 import sys
 from contextlib import closing
 from pathlib import Path
 
 from viewer_metadata import load_dataset_configuration, validate_dataset_configuration
-from viewer_presentation import resolve_viewer_presentation
+from viewer_presentation import presentation_token_asset, resolve_viewer_presentation
 from viewer_coverage import prepare_export_manifest
+from viewer_provenance import (
+    build_export_provenance,
+    portable_metadata,
+    read_snapshot_provenance,
+    snapshot_software_metadata,
+    source_revision,
+    validate_snapshot_payload,
+)
+from viewer_publication import (
+    publish_file_pair,
+    temporary_directory,
+    validate_distinct_output_paths,
+    validate_output_path,
+)
 
 API = r"""
 const embeddedCache=new Map();let embeddedGeometry,embeddedIndex,embeddedAreas;
@@ -218,6 +234,8 @@ def export(
     design_tokens: Path | None = None,
     export_start_year: int | None = None,
     export_end_year: int | None = None,
+    overwrite: bool = False,
+    keep_backup: bool = False,
 ) -> None:
     """Write one self-contained HTML viewer from an existing snapshot.
 
@@ -235,19 +253,67 @@ def export(
     database dates disagree, a stored vector has an unexpected size, records
     are missing, or the viewer template is unsupported.
     """
+    data = Path(data).resolve()
+    viewer = Path(viewer).resolve()
+    if keep_backup and not overwrite:
+        raise ValueError("--keep-backup requires --overwrite")
+    html = Path(os.path.abspath(html))
+    sidecar = html.with_name(html.name + ".provenance.json")
+    repository = Path(__file__).resolve().parent
+    design_tokens_override = Path(design_tokens).resolve() if design_tokens is not None else None
+    protected_paths = [
+        data,
+        data / "landuse.sqlite",
+        data / "manifest.json",
+        data / "snapshot-provenance.json",
+        viewer,
+        repository,
+        dataset_config.resolve() if dataset_config is not None else None,
+        design_tokens_override,
+    ]
+    html = validate_output_path(
+        html,
+        protected_paths,
+        setting="--html",
+        allow_existing=overwrite,
+        expected_kind="file",
+    )
+    sidecar = validate_output_path(
+        sidecar,
+        [html, *protected_paths],
+        setting="--html provenance sidecar",
+        allow_existing=overwrite,
+        expected_kind="file",
+    )
+    validate_distinct_output_paths((html, sidecar), setting="--html and provenance sidecar")
+    if html.suffix.lower() not in (".html", ".htm"):
+        raise ValueError(f"--html: use an .html or .htm filename: {html}")
+
     spec = importlib.util.spec_from_file_location("viewer_template", viewer)
+    if spec is None or spec.loader is None:
+        raise ValueError(f"Cannot load viewer entry point: {viewer}")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    snapshot_manifest = module.reconcile_dates(json.loads((data / "manifest.json").read_text()))
+    snapshot_manifest = module.reconcile_dates(
+        json.loads((data / "manifest.json").read_text(encoding="utf-8"))
+    )
+    validate_snapshot_payload(data, snapshot_manifest)
+    provenance_status, build_record = read_snapshot_provenance(data)
     manifest = prepare_export_manifest(snapshot_manifest, export_start_year, export_end_year)
     if dataset_config is not None:
         manifest["dataset"] = load_dataset_configuration(dataset_config)
     elif manifest.get("dataset") is not None:
         manifest["dataset"] = validate_dataset_configuration(manifest["dataset"])
+    design_tokens_origin, design_tokens_path = presentation_token_asset(manifest, design_tokens)
     tokens, presentation = resolve_viewer_presentation(manifest, design_tokens)
     manifest["viewer_presentation"] = presentation
+    revision = source_revision(repository)
+    manifest["viewer_software"] = snapshot_software_metadata(build_record)
+    manifest["portable_provenance"] = portable_metadata(
+        build_record=build_record, export_revision=revision
+    )
     with closing(
-        sqlite3.connect(f"file:{(data / 'landuse.sqlite').resolve()}?mode=ro", uri=True)
+        sqlite3.connect(f"file:{data / 'landuse.sqlite'}?mode=ro", uri=True)
     ) as connection:
         blocks = embedded_snapshot_blocks(
             connection, manifest, snapshot_dates=snapshot_manifest["dates"]
@@ -263,8 +329,56 @@ def export(
             raise ValueError("The selected viewer does not support design-token overrides")
         template = module.HTML
     output = _prepare_standalone_html(template, blocks)
-    html.write_text(output, encoding="utf-8")
+    html.parent.mkdir(parents=True, exist_ok=True)
+    stage = temporary_directory(html.parent, ".iwfm-standalone-stage-")
+    failure = None
+    try:
+        staged_html = stage / "viewer.html"
+        staged_sidecar = stage / "viewer.html.provenance.json"
+        staged_html.write_text(output, encoding="utf-8")
+        export_record = build_export_provenance(
+            manifest=manifest,
+            snapshot_directory=data,
+            snapshot_provenance_status=provenance_status,
+            snapshot_provenance=build_record,
+            repository=repository,
+            design_tokens_path=design_tokens_path,
+            design_tokens_origin=design_tokens_origin,
+            configuration_paths={
+                "dataset_declaration": dataset_config.resolve()
+                if dataset_config is not None
+                else None
+            },
+            imagery=getattr(module, "IMAGERY_MODE", "unknown"),
+            export_html=staged_html,
+            viewer_revision=revision,
+        )
+        staged_sidecar.write_text(
+            json.dumps(export_record, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+        backup_paths = publish_file_pair(
+            (staged_html, staged_sidecar),
+            (html, sidecar),
+            overwrite=overwrite,
+            keep_backup=keep_backup,
+            protected_paths=protected_paths,
+            setting="--html and provenance sidecar",
+        )
+    except Exception as error:
+        failure = error
+        raise
+    finally:
+        if stage.exists():
+            try:
+                shutil.rmtree(stage)
+            except OSError as cleanup_error:
+                detail = f"standalone staging cleanup failed at {stage}: {cleanup_error}"
+                if failure is not None:
+                    detail = f"{failure}; {detail}"
+                raise RuntimeError(detail) from cleanup_error
     print(f"Wrote {html}: {html.stat().st_size / 1048576:.2f} MiB", flush=True)
+    for backup in backup_paths:
+        print(f"Previous viewer artifact retained at: {backup}", flush=True)
 
 
 if __name__ == "__main__":
@@ -272,6 +386,16 @@ if __name__ == "__main__":
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--viewer", type=Path, required=True)
     parser.add_argument("--html", type=Path, required=True)
+    parser.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="Replace the existing HTML and provenance sidecar after successful validation",
+    )
+    parser.add_argument(
+        "--keep-backup",
+        action="store_true",
+        help="Retain the previous HTML and provenance sidecar after overwrite",
+    )
     parser.add_argument("--dataset-config", type=Path)
     parser.add_argument("--design-tokens", type=Path)
     parser.add_argument("--export-start-year", type=int)
@@ -286,6 +410,8 @@ if __name__ == "__main__":
             design_tokens=arguments.design_tokens,
             export_start_year=arguments.export_start_year,
             export_end_year=arguments.export_end_year,
+            overwrite=arguments.overwrite,
+            keep_backup=arguments.keep_backup,
         )
-    except ValueError as error:
+    except (ValueError, OSError, RuntimeError) as error:
         parser.error(str(error))

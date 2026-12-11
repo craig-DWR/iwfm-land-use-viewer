@@ -16,6 +16,11 @@ from types import SimpleNamespace
 
 from viewer_metadata import load_dataset_configuration
 from viewer_presentation import DEFAULT_DESIGN_TOKENS_PATH, load_design_tokens
+from viewer_publication import (
+    publish_file_pair,
+    validate_distinct_output_paths,
+    validate_output_path,
+)
 
 
 class ProjectError(ValueError):
@@ -45,6 +50,9 @@ class Project:
     output_html: Path
     snapshot_directory: Path | None
     overwrite: bool
+    snapshot_overwrite: bool
+    keep_backup: bool
+    snapshot_keep_backup: bool
 
 
 def read_json(path):
@@ -81,6 +89,14 @@ def resolve_path(base, value, setting, *, kind=None):
     return path
 
 
+def resolve_output_path(base, value, setting):
+    """Resolve an output without following its final symlink or reparse point."""
+    if not isinstance(value, str) or not value.strip():
+        raise ProjectError(f"{setting}: supply a nonempty relative path or an absolute path")
+    path = Path(value.replace("\\", "/"))
+    return Path(os.path.abspath(path if path.is_absolute() else base / path))
+
+
 def load_project(config_path):
     path = Path(config_path).resolve()
     config = read_json(path)
@@ -102,6 +118,9 @@ def load_project(config_path):
         "coverage_start",
         "snapshot_directory",
         "overwrite",
+        "snapshot_overwrite",
+        "keep_backup",
+        "snapshot_keep_backup",
         "standalone_export_period",
     ]
     if schema_version == 2:
@@ -248,49 +267,108 @@ def load_project(config_path):
         )
     if config["imagery"] not in ("current", "historical-naip"):
         raise ProjectError("imagery: supported values are current and historical-naip")
-    output = resolve_path(base, config["output_html"], "output_html")
+    output = resolve_output_path(base, config["output_html"], "output_html")
     overwrite = config.get("overwrite", False)
     if type(overwrite) is not bool:
         raise ProjectError("overwrite: expected true or false")
+    snapshot_overwrite = config.get("snapshot_overwrite", False)
+    if type(snapshot_overwrite) is not bool:
+        raise ProjectError("snapshot_overwrite: expected true or false")
+    keep_backup = config.get("keep_backup", False)
+    if type(keep_backup) is not bool:
+        raise ProjectError("keep_backup: expected true or false")
+    snapshot_keep_backup = config.get("snapshot_keep_backup", False)
+    if type(snapshot_keep_backup) is not bool:
+        raise ProjectError("snapshot_keep_backup: expected true or false")
+    if keep_backup and not overwrite:
+        raise ProjectError("keep_backup: requires overwrite=true")
+    if snapshot_keep_backup and not snapshot_overwrite:
+        raise ProjectError("snapshot_keep_backup: requires snapshot_overwrite=true")
     if output.suffix.lower() not in (".html", ".htm"):
         raise ProjectError(f"output_html: use an .html or .htm filename: {output}")
-    if output.exists() and (not output.is_file() or not overwrite):
-        raise ProjectError(
-            f"output_html: already exists: {output}; choose a new path or explicitly set overwrite=true"
+    export_sidecar = output.with_name(output.name + ".provenance.json")
+    try:
+        protected = [
+            path
+            for path in (
+                path,
+                root,
+                pp,
+                simulation,
+                zone,
+                presentation,
+                dataset_config,
+                design_tokens if design_tokens_custom else None,
+            )
+            if path is not None
+        ]
+        validate_output_path(
+            output,
+            [*protected, Path(__file__).resolve().parent],
+            setting="output_html",
+            allow_existing=overwrite,
+            expected_kind="file",
         )
+        validate_output_path(
+            export_sidecar,
+            [output, *protected, Path(__file__).resolve().parent],
+            setting="output_html provenance sidecar",
+            allow_existing=overwrite,
+            expected_kind="file",
+        )
+    except ValueError as error:
+        raise ProjectError(str(error)) from error
     for parent in output.parents:
         if parent.exists() and not parent.is_dir():
             raise ProjectError(f"output_html: parent is not a directory: {parent}")
     snapshot = (
-        resolve_path(base, config["snapshot_directory"], "snapshot_directory")
+        resolve_output_path(base, config["snapshot_directory"], "snapshot_directory")
         if config.get("snapshot_directory")
         else None
     )
-    if snapshot and snapshot.exists() and (not snapshot.is_dir() or any(snapshot.iterdir())):
-        raise ProjectError(f"snapshot_directory: must be new or empty: {snapshot}")
+    if snapshot_keep_backup and snapshot is None:
+        raise ProjectError("snapshot_keep_backup: requires snapshot_directory to be configured")
+    if (
+        snapshot
+        and snapshot.exists()
+        and (not snapshot.is_dir() or (any(snapshot.iterdir()) and not snapshot_overwrite))
+    ):
+        raise ProjectError(
+            f"snapshot_directory: must be new or empty unless snapshot_overwrite=true: {snapshot}"
+        )
     if snapshot:
-        if (
-            snapshot == output
-            or snapshot.is_relative_to(output)
-            or output == snapshot / "index.html"
-        ):
-            raise ProjectError(
-                f"output_html: conflicts with snapshot_directory or its index.html: {output}"
-            )
         for parent in snapshot.parents:
             if parent.exists() and not parent.is_dir():
                 raise ProjectError(f"snapshot_directory: parent is not a directory: {parent}")
-    if output in [
-        path,
-        root,
-        pp,
-        simulation,
-        zone,
-        presentation,
-        dataset_config,
-        design_tokens if design_tokens_custom else None,
-    ]:
-        raise ProjectError(f"output_html: conflicts with a configuration or input path: {output}")
+        try:
+            validate_distinct_output_paths(
+                (output, export_sidecar, snapshot),
+                setting="output_html conflicts with snapshot_directory or its sidecar",
+            )
+        except ValueError as error:
+            raise ProjectError(str(error)) from error
+    try:
+        if snapshot is not None:
+            validate_output_path(
+                snapshot,
+                [
+                    path,
+                    root,
+                    pp,
+                    simulation,
+                    zone,
+                    presentation,
+                    dataset_config,
+                    design_tokens if design_tokens_custom else None,
+                    Path(__file__).resolve().parent,
+                ],
+                setting="snapshot_directory",
+                allow_existing=snapshot_overwrite,
+                allow_empty_directory=True,
+                expected_kind="directory",
+            )
+    except ValueError as error:
+        raise ProjectError(str(error)) from error
     return Project(
         schema_version=schema_version,
         config_path=path,
@@ -313,10 +391,13 @@ def load_project(config_path):
         output_html=output,
         snapshot_directory=snapshot,
         overwrite=overwrite,
+        snapshot_overwrite=snapshot_overwrite,
+        keep_backup=keep_backup,
+        snapshot_keep_backup=snapshot_keep_backup,
     )
 
 
-def preflight(project):
+def preflight(project, *, snapshot_is_current=False):
     """Reject unverified build settings before creating intermediate snapshots."""
     context = f"inputs in {project.config_path}"
     try:
@@ -362,7 +443,7 @@ def preflight(project):
             project.preprocessor_main,
             project.simulation_main,
             project.zone_definition,
-            Path(__file__).resolve().parent / "viewer_assets/base.html",
+            Path(__file__).resolve().parent,
         ]
         for name in ["nodes", "elements"]:
             if not prepared.paths[name].is_file():
@@ -376,6 +457,9 @@ def preflight(project):
                 f"coordinates.units: declared metres with model feet requires node FACT approximately 3.28084; "
                 f"found {nodes.factor.value} in {prepared.paths['nodes']}"
             )
+        if "nonponded" in prepared.adapter.sources:
+            context = "nonponded crop input"
+            prepared.adapter.validate_nonponded_codes()
         categories = []
         for source in prepared.adapter.sources:
             role, read_component = SOURCE_READERS[source]
@@ -383,9 +467,6 @@ def preflight(project):
                 prepared.adapter.rootzone.file_paths.get(role),
                 f"inputs.rootzone_main references {source}",
             )
-            if source == "nonponded":
-                context = "nonponded crop input"
-                prepared.adapter.validate_nonponded_codes()
             context = f"inputs.rootzone_main references {source} component {component_path}"
             component = read_component(component_path, n_elements=len(prepared.adapter.element_ids))
             area_path = prepared.adapter._path(
@@ -393,6 +474,8 @@ def preflight(project):
             )
             context = f"inputs.rootzone_main references {source} acreage {area_path}"
             protected.extend([component_path.resolve(), area_path.resolve()])
+            prepared.paths[source] = area_path
+            prepared.paths[f"{source}_main"] = component_path
             spec = []
             final_endpoint = None
             with area_path.open(encoding="utf-8", errors="replace") as stream:
@@ -458,10 +541,40 @@ def preflight(project):
             zone_labels=zone_labels,
             zone_definition=project.zone_definition,
         )
-        if project.output_html in protected:
-            raise ProjectError(
-                f"output_html: conflicts with an input or runtime asset: {project.output_html}"
+        protected_paths = tuple(
+            dict.fromkeys(Path(path).resolve() for path in protected if path is not None)
+        )
+        sidecar = project.output_html.with_name(project.output_html.name + ".provenance.json")
+        validate_output_path(
+            project.output_html,
+            protected_paths,
+            setting="output_html",
+            allow_existing=project.overwrite,
+            expected_kind="file",
+        )
+        validate_output_path(
+            sidecar,
+            [project.output_html, *protected_paths],
+            setting="output_html provenance sidecar",
+            allow_existing=project.overwrite,
+            expected_kind="file",
+        )
+        destinations = [project.output_html, sidecar]
+        if project.snapshot_directory is not None:
+            validate_output_path(
+                project.snapshot_directory,
+                protected_paths,
+                setting="snapshot_directory",
+                allow_existing=project.snapshot_overwrite or snapshot_is_current,
+                allow_empty_directory=True,
+                expected_kind="directory",
             )
+            destinations.append(project.snapshot_directory)
+        validate_distinct_output_paths(
+            destinations,
+            setting="output_html conflicts with snapshot_directory or its sidecar",
+        )
+        return protected_paths
     except ProjectError:
         raise
     except ModuleNotFoundError as error:
@@ -473,12 +586,77 @@ def preflight(project):
         raise ProjectError(f"{context}: {error}") from error
 
 
+def _export_and_publish(project, scripts, entry, snapshot, input_directory, stack):
+    """Export a completed snapshot and publish its HTML/sidecar pair."""
+    project.output_html.parent.mkdir(parents=True, exist_ok=True)
+    export_directory = Path(
+        stack.enter_context(
+            tempfile.TemporaryDirectory(
+                prefix=".iwfm-viewer-export-", dir=project.output_html.parent
+            )
+        )
+    )
+    html = export_directory / "viewer.html"
+    subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            str(scripts / "export_landuse_standalone.py"),
+            "--data",
+            str(snapshot),
+            "--viewer",
+            str(entry),
+            "--html",
+            str(html),
+            *(
+                ["--export-start-year", str(project.export_start_year)]
+                if project.export_start_year is not None
+                else []
+            ),
+            *(
+                ["--export-end-year", str(project.export_end_year)]
+                if project.export_end_year is not None
+                else []
+            ),
+        ],
+        check=True,
+    )
+    sidecar = html.with_name(html.name + ".provenance.json")
+    final_sidecar = project.output_html.with_name(project.output_html.name + ".provenance.json")
+    if not project.overwrite and (project.output_html.exists() or final_sidecar.exists()):
+        raise ProjectError(
+            f"output_html appeared during build and was not overwritten: {project.output_html}"
+        )
+    protected_paths = [
+        *preflight(project, snapshot_is_current=True),
+        snapshot,
+        input_directory,
+        scripts,
+    ]
+    validate_distinct_output_paths(
+        (project.output_html, final_sidecar, snapshot),
+        setting="output_html, provenance sidecar, and snapshot_directory",
+    )
+    backup_paths = publish_file_pair(
+        (html, sidecar),
+        (project.output_html, final_sidecar),
+        overwrite=project.overwrite,
+        keep_backup=project.keep_backup,
+        protected_paths=protected_paths,
+        setting="output_html and provenance sidecar",
+    )
+    for backup in backup_paths:
+        print(f"Previous viewer artifact retained at: {backup}")
+
+
 def build_project(project):
-    """Reuse build/export commands; publish completed HTML and own only temp cleanup."""
+    """Build a retained snapshot first, then publish the HTML and sidecar together."""
     preflight(project)
     if project.snapshot_directory:
         snapshot = project.snapshot_directory
-        if snapshot.exists() and (not snapshot.is_dir() or any(snapshot.iterdir())):
+        if snapshot.exists() and (
+            not snapshot.is_dir() or (any(snapshot.iterdir()) and not project.snapshot_overwrite)
+        ):
             raise ProjectError(
                 f"snapshot_directory: became nonempty or unavailable during preflight: {snapshot}"
             )
@@ -518,7 +696,17 @@ def build_project(project):
             str(project.presentation_config),
             "--project-schema-version",
             str(project.schema_version),
+            "--project-config",
+            str(project.config_path),
         ]
+        if project.model_directory:
+            command += ["--model-directory", str(project.model_directory)]
+        if project.snapshot_overwrite:
+            command.append("--overwrite")
+        if project.snapshot_keep_backup:
+            command.append("--keep-backup")
+        if project.zone_definition:
+            command += ["--zone-definition-source", str(project.zone_definition)]
         if project.dataset_config:
             command += ["--dataset-config", str(project.dataset_config)]
         if project.design_tokens_custom:
@@ -528,54 +716,25 @@ def build_project(project):
         if project.coverage_start:
             command += ["--coverage-start", project.coverage_start]
         subprocess.run(command, check=True)
-        project.output_html.parent.mkdir(parents=True, exist_ok=True)
-        export_directory = Path(
-            stack.enter_context(
-                tempfile.TemporaryDirectory(
-                    prefix=".iwfm-viewer-export-", dir=project.output_html.parent
-                )
-            )
-        )
-        html = export_directory / "viewer.html"
-        subprocess.run(
-            [
-                sys.executable,
-                "-B",
-                str(scripts / "export_landuse_standalone.py"),
-                "--data",
-                str(snapshot),
-                "--viewer",
-                str(entry),
-                "--html",
-                str(html),
-                *(
-                    ["--export-start-year", str(project.export_start_year)]
-                    if project.export_start_year is not None
-                    else []
-                ),
-                *(
-                    ["--export-end-year", str(project.export_end_year)]
-                    if project.export_end_year is not None
-                    else []
-                ),
-            ],
-            check=True,
-        )
-        if project.overwrite:
-            os.replace(html, project.output_html)
-        else:
-            try:
-                # Publish a complete file without clobbering another process's output.
-                os.link(html, project.output_html)
-            except FileExistsError as error:
+        try:
+            _export_and_publish(project, scripts, entry, snapshot, inputs, stack)
+        except (
+            ProjectError,
+            OSError,
+            RuntimeError,
+            ValueError,
+            subprocess.CalledProcessError,
+        ) as error:
+            if project.snapshot_directory is not None:
                 raise ProjectError(
-                    f"output_html: appeared during build and was not overwritten: {project.output_html}"
+                    f"Snapshot construction succeeded and the snapshot remains at {snapshot}; "
+                    f"standalone viewer generation or publication failed: {error}"
                 ) from error
-            except OSError as error:
-                raise ProjectError(
-                    f"output_html: atomic no-overwrite publication failed at {project.output_html}: {error}; "
-                    "use a filesystem supporting hard links or explicitly enable overwrite"
-                ) from error
+            if isinstance(error, ProjectError):
+                raise
+            raise ProjectError(
+                f"standalone viewer generation or publication failed: {error}"
+            ) from error
     print(f"Finished HTML: {project.output_html}")
     print(
         f"Snapshot retained: {project.snapshot_directory}"
@@ -596,7 +755,7 @@ def main():
     args = parser.parse_args()
     try:
         build_project(load_project(args.config))
-    except (ProjectError, OSError, subprocess.CalledProcessError) as error:
+    except (ProjectError, OSError, RuntimeError, subprocess.CalledProcessError) as error:
         parser.exit(2, f"build_viewer: {error}\n")
 
 

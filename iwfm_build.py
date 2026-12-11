@@ -252,6 +252,23 @@ class AdapterBuild:
             "sources": {},
         }
 
+    def discover_input_paths(self) -> dict[str, Path]:
+        """Resolve active source component and acreage files before output staging."""
+        from iwfm_input_adapter import SOURCE_READERS
+
+        for source in self.adapter.sources:
+            role, read_component = SOURCE_READERS[source]
+            component_path = self.adapter._path(
+                self.adapter.rootzone.file_paths.get(role), f"{source} component"
+            )
+            component = read_component(component_path, n_elements=len(self.adapter.element_ids))
+            area_path = self.adapter._path(
+                component.file_paths.get("land_use_area"), f"{source} acreage"
+            )
+            self.paths[source] = area_path
+            self.paths[f"{source}_main"] = component_path
+        return self.paths
+
     def parse_area(
         self,
         connection: sqlite3.Connection,
@@ -274,6 +291,11 @@ class AdapterBuild:
                 "read from the preprocessor element file"
             )
         source = self.adapter.read_source(name)
+        if (
+            self.paths.get(name) != source.area_path
+            or self.paths.get(f"{name}_main") != source.component_path
+        ):
+            raise ValueError(f"{name}: input file references changed after build preflight")
         self.paths[name] = source.area_path
         self.paths[name + "_main"] = source.component_path
         self.metadata["sources"][name] = {

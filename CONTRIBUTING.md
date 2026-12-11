@@ -34,12 +34,17 @@ work and cross-viewer coordination.
    imagery mode, and the referenced category/branding configuration.
 2. The adapter reads land-use **input** files. Each source keeps its own ordered
    categories and interval-end timestamps; acreage is normalized explicitly.
-3. The existing builder writes a SQLite snapshot and manifest. Element acreage
-   vectors use float32; stored regional totals use float64. Geometry uses the
-   existing native-metre area denominator, separately from acreage conversion.
-4. The standalone exporter embeds geometry and retained time series in HTML.
-   The browser sums element records for selections and regional views. Imagery
-   stays online; land-use data stay embedded.
+3. The existing builder writes a SQLite snapshot, manifest, small index, and
+   versioned snapshot-build provenance. The source inventory identifies the
+   mesh, model mains, active land-use component and acreage files, and zone
+   source; a copied zone definition is linked to its configured source by
+   measured hash. Element acreage vectors use float32;
+   stored regional totals use float64. Geometry uses the existing
+   native-metre area denominator, separately from acreage conversion.
+4. The standalone exporter embeds geometry and retained time series in HTML
+   and writes a matching export-provenance sidecar. The browser sums element
+   records for selections and regional views. Imagery stays online; land-use
+   data stay embedded.
 
 No IWFM simulation is run. Do not substitute budget-derived areas for the
 land-use inputs when checking reader parity.
@@ -48,16 +53,18 @@ land-use inputs when checking reader parity.
 
 | Topic | Where To Look |
 |---|---|
-| Versioned project paths, preflight, output protection, temporary cleanup | [build_viewer.py](build_viewer.py): `load_project`, `preflight`, `build_project` |
+| Versioned project paths, preflight, complete input-path protection, temporary cleanup | [build_viewer.py](build_viewer.py): `load_project`, `preflight`, `build_project` |
 | Ordered categories, v4.11 validation, acreage conversion, missing coverage | [iwfm_input_adapter.py](iwfm_input_adapter.py): `IWFMInputAdapter`, `UnitBasis`, `LandUseSource` |
 | Adapter-to-snapshot wiring and stored precision | [iwfm_build.py](iwfm_build.py): `AdapterBuild`, `store_source` |
-| Coverage dates, July 1 selection, geometry, SQLite, ZoneBudget membership/aggregation, adapter build, HTTP, and static export | [landuse_viewer_backend.py](landuse_viewer_backend.py): `period_end_for_day`, `reconcile_dates`, `geometry`, `subbasins`, `build`, `serve`, `export_web` |
+| Coverage dates, July 1 selection, geometry, SQLite, ZoneBudget membership/aggregation, staged snapshot build, HTTP, and static export | [landuse_viewer_backend.py](landuse_viewer_backend.py): `period_end_for_day`, `reconcile_dates`, `geometry`, `subbasins`, `build`, `serve`, `export_web` |
 | Current-imagery compatibility entry point and `HTML` value | [c2vsim_landuse_explorer_expanded.py](c2vsim_landuse_explorer_expanded.py) |
 | Historical-NAIP compatibility entry point and `HTML` value | [c2vsim_landuse_explorer_naip.py](c2vsim_landuse_explorer_naip.py) |
 | Shared map/chart/selection/CSV/PNG template | [viewer_assets/base.html](viewer_assets/base.html) |
 | Current/historical imagery fragments and assembly | [viewer_assets/imagery.json](viewer_assets/imagery.json), [viewer_renderer.py](viewer_renderer.py): `render_viewer` |
 | Declared dataset identity and strict shared presentation tokens | [viewer_metadata.py](viewer_metadata.py), [viewer_presentation.py](viewer_presentation.py), [viewer_assets/design_tokens.json](viewer_assets/design_tokens.json) |
 | Standalone export-period validation and source-interval selection | [viewer_coverage.py](viewer_coverage.py): `prepare_export_manifest` |
+| Portable snapshot/export provenance and artifact identities | [viewer_provenance.py](viewer_provenance.py): versioned records, snapshot validation, privacy-conscious metadata |
+| Output path checks, staging, overwrite recovery, and static ownership inventory | [viewer_publication.py](viewer_publication.py): destination validation and publication helpers |
 | Dataset-aware header and responsive About panel | [viewer_assets/about_panel.html](viewer_assets/about_panel.html), [viewer_assets/about_panel.js](viewer_assets/about_panel.js), [viewer_presentation.py](viewer_presentation.py): `viewer_styles` |
 | Stable IDs, labels/groups/colors, branding, zone terminology/names, compatibility hooks | [model_configuration.py](model_configuration.py): `resolve_configuration`, `resolve_zone_configuration`, `prepare_template` |
 | Single-file HTML encoding and browser data API | [export_landuse_standalone.py](export_landuse_standalone.py): `export`, `API` |
@@ -70,6 +77,15 @@ entry points. Static export uses the corresponding HTML and API insertion
 marker. Shared-template comments and whitespace are copied into generated HTML.
 Avoid changing those strings in readability-only work, and check both
 `current` and `historical-naip` modes after template edits.
+
+New snapshot builds include `snapshot-provenance.json`; standalone exports
+write a sibling provenance sidecar, and static exports include
+`export-provenance.json`. Historical snapshots without build provenance remain
+usable and are reported as unavailable. Output publication is staged and
+validated before promotion; overwrite permissions are distinct for project
+HTML, retained snapshots, standalone files, and static sites. See the
+[regeneration guide](README_landuse_regeneration.md#project-settings-and-output-safety)
+for command behavior and its filesystem limitations.
 
 Zone membership is read from at most one horizontal ZoneBudget definition per
 build and stays keyed by the existing `subbasin` snapshot/API identifiers.

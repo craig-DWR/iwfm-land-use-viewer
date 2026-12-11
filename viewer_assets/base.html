@@ -130,6 +130,7 @@ const CSV_COLUMNS=[
   'exported_period_end_exclusive','export_scope','project_configuration_schema_version',
   'model_presentation_schema_version','input_reader_name','input_reader_version',
   'viewer_software_name','viewer_software_version','viewer_build_revision',
+  'viewer_export_revision','viewer_serving_revision',
   'interface_standard_version','design_token_schema_version','design_token_asset',
   'exported_at_utc'
 ];
@@ -142,7 +143,8 @@ const CSV_TEXT_COLUMNS=new Set([
   'common_map_coverage_end_exclusive','export_scope',
   'project_configuration_schema_version','model_presentation_schema_version',
   'input_reader_name','input_reader_version','viewer_software_name',
-  'viewer_software_version','viewer_build_revision','interface_standard_version',
+  'viewer_software_version','viewer_build_revision','viewer_export_revision',
+  'viewer_serving_revision','interface_standard_version',
   'design_token_schema_version','design_token_asset'
 ]);
 const CSV_UNAVAILABLE='Not recorded';
@@ -159,7 +161,8 @@ const ELEMENT_CSV_COLUMNS=[
   'dataset_declaration_schema_version','export_content',
   'project_configuration_schema_version','model_presentation_schema_version',
   'input_reader_name','input_reader_version','viewer_software_name',
-  'viewer_software_version','viewer_build_revision','exported_at_utc'
+  'viewer_software_version','viewer_build_revision','viewer_export_revision',
+  'viewer_serving_revision','exported_at_utc'
 ];
 const ELEMENT_CSV_TEXT_COLUMNS=new Set([
   'selection_identity','zone_type','zone_name','zone_assignment_status','selection_type',
@@ -167,7 +170,8 @@ const ELEMENT_CSV_TEXT_COLUMNS=new Set([
   'declared_dataset_status','dataset_status_note','dataset_declaration_schema_version',
   'export_content','project_configuration_schema_version','model_presentation_schema_version',
   'input_reader_name','input_reader_version','viewer_software_name',
-  'viewer_software_version','viewer_build_revision'
+  'viewer_software_version','viewer_build_revision','viewer_export_revision',
+  'viewer_serving_revision'
 ]);
 
 function csvCell(value){
@@ -179,6 +183,13 @@ function csvNumber(value){
 }
 function csvMetadataValue(value){
   return value===null||value===undefined||value===''?CSV_UNAVAILABLE:String(value);
+}
+function csvRevisionValue(revision){
+  if(revision?.status!=='available'||!revision.revision)return CSV_UNAVAILABLE;
+  const workingTree=revision.dirty===true
+    ?'modified working tree'
+    :revision.dirty===false?'clean working tree':'working-tree state unavailable';
+  return `${revision.revision} (${workingTree})`;
 }
 function csvSeriesIdentity(group){
   if(group.codes.length===1&&(!group.id||group.id===group.codes[0]))
@@ -226,6 +237,7 @@ function csvDatasetMetadata(exportedAt){
   const reader=manifest.input_reader||{};
   const modelConfiguration=manifest.model_configuration||{};
   const software=manifest.viewer_software||{};
+  const provenance=manifest.portable_provenance||{};
   return {
     model_name:csvMetadataValue(dataset.model||modelConfiguration.model_title),
     dataset_id:csvMetadataValue(dataset.dataset_id),
@@ -244,8 +256,9 @@ function csvDatasetMetadata(exportedAt){
     viewer_software_name:csvMetadataValue(software.name||'IWFM Land Use Viewer'),
     viewer_software_version:csvMetadataValue(
       software.version||manifest.viewer_software_version),
-    viewer_build_revision:csvMetadataValue(
-      software.build_revision||manifest.build_revision),
+    viewer_build_revision:csvRevisionValue(provenance.build_revision),
+    viewer_export_revision:csvRevisionValue(provenance.export_revision),
+    viewer_serving_revision:csvRevisionValue(provenance.serving_revision),
     interface_standard_version:csvMetadataValue(
       presentation.interface_standard_version),
     design_token_schema_version:csvMetadataValue(

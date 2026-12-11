@@ -1,11 +1,14 @@
 # D06 — Portable Provenance and Safe Output Publication
 
-**Status:** Decision proposal only. No provenance schema or publication behavior
-is approved or implemented by this document.
+**Status:** The owner approved D06 in full before L4.4b.2 began. Independent
+review accepted the principal architecture and P01–P05 corrections. P06–P08
+are implemented locally and final local verification passed; hosted CI remains
+a condition for technical implementation acceptance. This approval is not release,
+licensing, or external-distribution authorization.
 
-## Decision requested
+## Decision scope
 
-Approve a future design package for two independently versioned records:
+The implementation adds two independently versioned records:
 
 1. **Snapshot-build provenance**, describing how an SQLite snapshot and its
    manifest were produced.
@@ -13,16 +16,68 @@ Approve a future design package for two independently versioned records:
    was produced from a particular snapshot and template.
 
 Keep declared dataset identity separate from facts verified by the build.
-Exports from an existing snapshot must remain possible when original IWFM
-inputs are unavailable. A missing build record must be reported as unavailable;
-an export must not infer or invent original-input provenance.
+Exports from an existing snapshot remain possible when original IWFM inputs
+are unavailable. A missing build record is reported as unavailable; an export
+does not infer or invent original-input provenance.
+
+## Implemented L4.4b.2 decisions
+
+- New snapshots carry `snapshot-provenance.json`; standalone exports write a
+  sibling `<html-filename>.provenance.json`; static sites carry
+  `export-provenance.json`. Compact portable metadata is also included in the
+  existing manifest shown by the viewer. The records use schema version 1 and
+  do not hash themselves.
+- Historical snapshots without build provenance remain readable and
+  exportable. If a build record is present, exporters validate its schema and
+  the recorded SQLite, manifest, and index identities against the files read.
+  Original IWFM inputs are not reverified during snapshot-only export, and the
+  export record says so. Dataset declarations remain owner-declared, separate
+  from measured input hashes and software facts.
+- Snapshot builds identify every active input role, including mesh, model
+  mains, land-use component and acreage files, and the configured zone
+  definition. When a zone definition is copied for consumption, provenance
+  preserves the configured source identity and records the consumed-copy
+  relationship and matching hash.
+- Build, export, and serving revisions are recorded separately. A measured
+  revision includes the full commit and working-tree dirty state; a distribution
+  without its own Git checkout, including one nested in an unrelated repository,
+  reports the revision as unavailable rather than borrowing an enclosing commit.
+- Exported presentation records distinguish an explicit token override, the
+  repository default read for a snapshot without presentation metadata, and
+  values inherited from the consumed snapshot manifest. Inherited token values
+  and their declared digest are preserved; the export does not claim that the
+  original token-file bytes were reverified.
+- Project `overwrite` remains limited to the standalone HTML and its sidecar.
+  Retained-snapshot replacement has a separate `snapshot_overwrite` setting.
+  The low-level snapshot builder and standalone exporter use explicit
+  `--overwrite` options. Static-site overwrite is allowed only for a site whose
+  ownership marker and exact file inventory verify; an unmarked legacy site
+  must use a new destination.
+- `--keep-backup` and the corresponding project settings explicitly retain a
+  prior artifact after an authorized overwrite. Without that opt-in, a
+  successfully verified replacement removes the prior copy; recovery material
+  is retained when an ordinary publication failure requires it.
+- New output paths are checked against input/configuration paths and linked
+  paths. Complete outputs are staged on the destination volume and validated
+  before publication. Related standalone files use rollback on ordinary
+  publication failures; directory replacement retains a recoverable backup
+  when promotion or verification fails. These measures are not crash-proof
+  transactions and do not guarantee recovery from power loss, abrupt process
+  termination, filesystem-specific failures, or hostile concurrent changes.
+- No dependencies, scientific calculations, geometry, geographic assignments,
+  numerical payloads, or shared standards are changed by this package.
+
+These are implementation decisions for the bounded package, not general
+release or distribution policy. Optional durability synchronization, signed
+release manifests, broader provenance requirements, and output-format
+redesign remain out of scope.
 
 ## Provenance responsibilities
 
-| Record | Recommended location | Facts to record |
+| Record | Location | Facts recorded |
 |---|---|---|
-| Snapshot build | External `snapshot-provenance.json` beside the snapshot manifest | Independent schema version; UTC build time; viewer software version; full source commit and dirty-state flag; Python and relevant dependency versions; reader identity; input roles and SHA-256 values; effective project and presentation settings; dataset declaration; design-token and template identities; validation commands/results; SQLite and manifest hashes. |
-| Viewer export | External sidecar beside each standalone HTML or static-site directory | Independent schema version; UTC export time; source snapshot SQLite/manifest hashes; viewer source revision and dirty state; imagery mode; effective export bounds; dataset declaration; template and design-token identities; software/dependency versions; validation commands/results; generated HTML or static-file hashes. |
+| Snapshot build | `snapshot-provenance.json` inside the snapshot directory | Independent schema version; UTC build time; viewer software version status; full source commit and dirty-state flag; Python and relevant dependency versions; reader identity; complete active input roles and SHA-256 values; configured zone source and consumed-copy relationship; effective project and presentation settings; dataset declaration; design-token and template identities; validation results; SQLite, manifest, and index hashes. |
+| Viewer export | `<html-filename>.provenance.json` beside standalone HTML, or `export-provenance.json` inside a static-site directory | Independent schema version; UTC export time; source snapshot SQLite/manifest hashes; separate viewer export revision and dirty state; imagery mode; effective export bounds; dataset declaration; template identities and explicit/default/inherited token origin; software/dependency versions; validation results; generated HTML or static-file hashes. |
 | Portable viewer | Existing embedded manifest and visible About panel | Only the safe model/dataset declaration and effective coverage needed to understand the moved viewer. Do not embed local paths, credentials, complete build logs, or a hash of the HTML containing that value. |
 | Analytical CSV | Existing export metadata columns | Selection, source intervals, coverage, units, declared dataset identity, export period/scope, and timestamp. Keep exact values and current CSV semantics. Do not duplicate the full provenance sidecar. |
 | Technical PNG | Human-readable figure context | Selection, units, actual plotted period, independent-coverage caveat, relevant declared dataset limitations, and export date. Do not place hashes or a large provenance block on the figure. |
@@ -34,6 +89,15 @@ root-zone, preprocessor, simulation and zone definition) with content hashes,
 not copied inputs. Record effective non-path configuration and identify
 external configuration files by role and hash. Exclude personal absolute
 paths, environment locations, credentials, and unrelated model data.
+
+The snapshot-build record, export sidecar, and live serving manifest have
+separate revision fields. Do not infer one from another. A dirty flag qualifies
+the measured commit; unavailable Git metadata remains explicitly unavailable.
+For inherited presentation tokens, the export preserves the manifest's token
+values and declared SHA-256, identifies the manifest as the effective source,
+and does not list an unrelated repository-default token file as an export
+asset. The original token file is not independently reverified during
+snapshot-only export.
 
 Do not put a record's own hash inside that record. Sidecars may hash the
 SQLite database, snapshot manifest, standalone HTML, and each static artifact.
@@ -47,25 +111,26 @@ exporter it runs; it cannot re-verify the original IWFM inputs without those
 files. Existing snapshots without provenance remain exportable, with their
 missing history explicitly marked.
 
-## Current output paths and risks
+## Output paths and publication behavior
 
-| Path | Current behavior | Main risk to address |
+| Path | Implemented behavior | Remaining limitation |
 |---|---|---|
-| [`build_viewer.py`](../build_viewer.py), `build_project()` | Project preflight resolves configured paths. A requested retained snapshot must be absent or empty, then the backend builds into that directory. The HTML is assembled in a unique temporary directory beside its destination and published with a no-clobber hard link, or with `os.replace` when project `overwrite` is true. | The snapshot itself is built in place and may be partial if its build fails. A completed snapshot remains if the later viewer export fails, which is useful and should be retained. Path comparison catches resolved path equality but not hard-link aliases; output symlinks/reparse points need an explicit policy. |
-| [`landuse_viewer_backend.py`](../landuse_viewer_backend.py), snapshot `build` | Creates the output directory, removes an existing `landuse.sqlite`, then writes the database, manifest and index directly. | The low-level public command can replace files without the high-level empty-directory guard. A mid-build failure can leave a mixed or incomplete snapshot. |
-| [`export_landuse_standalone.py`](../export_landuse_standalone.py), `export()` | Reads the existing manifest and SQLite snapshot, prepares the complete HTML in memory, then calls `html.write_text()` on the requested path. The CLI has no overwrite option or output-alias check. | An existing target is truncated, a symlink or hard link can redirect the write, and an output path can alias the manifest, viewer source or other input. A failed write can leave a partial HTML file. |
-| [`landuse_viewer_backend.py`](../landuse_viewer_backend.py), `export_web()` | Reuses or creates the destination, recursively removes its `years` and `history` directories, then writes static data and HTML files directly. | Existing generated content is deleted before replacement is complete. A failed export can leave a partial site; input/output aliases, directory junctions, hard links to files, and unrelated files in the destination are not comprehensively protected. |
+| [`build_viewer.py`](../build_viewer.py), `build_project()` | The backend stages and validates the snapshot. Project `overwrite` controls the HTML/sidecar pair; `snapshot_overwrite` independently controls a complete retained snapshot. A successfully built retained snapshot remains available if later export fails. | Pair publication has ordinary-failure rollback but is not crash-proof. No-overwrite file publication needs hard-link support. |
+| [`landuse_viewer_backend.py`](../landuse_viewer_backend.py), snapshot `build` | Builds the database, manifest, index, and provenance in a same-volume stage; validates them before promotion. Replacing an existing snapshot requires `--overwrite` and a valid snapshot. | Directory promotion is a recoverable sequence, not a multi-file atomic transaction. A process or machine interruption can require manual recovery from a backup. |
+| [`export_landuse_standalone.py`](../export_landuse_standalone.py), `export()` | Validates the snapshot, renders HTML and its provenance sidecar in a same-volume stage, and publishes the pair. Existing outputs require `--overwrite`. | Filesystem and interruption limits apply; a distribution reviewer must still inspect declared dataset text and other user-provided metadata. |
+| [`landuse_viewer_backend.py`](../landuse_viewer_backend.py), `export_web()` | Builds a complete site and provenance in a same-volume stage. Replacement requires `--overwrite` and a matching viewer ownership marker plus exact file inventory. | Legacy unmarked sites cannot be replaced in place. Directory publication is not crash-proof; users should retain backups and use a new destination if uncertain. |
 
-The high-level project builder provides stronger standalone-HTML publication
-than the lower-level commands. Its temporary HTML is on the destination
-volume, but a crash can leave temporary directories. `overwrite=true` replaces
-the prior HTML without retaining a rollback copy. None of the multi-file
-snapshot or static-site writers currently publishes a complete staged
-directory as one validated unit.
+Path checks reject symlink/reparse destinations and protect input/configuration
+aliases, including existing hard-link aliases. They do not claim to defend
+against malicious concurrent filesystem manipulation. Ordinary failures are
+surfaced explicitly; temporary staging cleanup can itself fail and is reported
+with the relevant path and original error.
 
-## Recommended publication contract
+## Publication contract and verification
 
-**Required protections**
+The following protections are implemented. Focused synthetic tests cover
+ordinary failures, aliases, rollback, and legacy compatibility; final
+verification records the exercised paths and platform limitations.
 
 - Default to refusing an existing file or output directory. Require explicit,
   documented overwrite authorization for each public command that can replace
@@ -80,10 +145,10 @@ directory as one validated unit.
   the complete staged database/manifest/viewer or static-site inventory before
   publication. Never delete the last valid output before the replacement is
   ready.
-- For a standalone file, publish the validated temporary file atomically where
-  the filesystem supports it. For directories, use a same-volume staged
-  directory and a documented backup/rename/rollback sequence. Preserve the
-  old output if validation or ordinary publication fails.
+- Publish standalone HTML and its sidecar using no-clobber hard links or an
+  authorized backup-and-rollback sequence. For directories, use a same-volume
+  staged directory and a backup/rename/rollback sequence. Preserve the old
+  output if validation or ordinary publication fails.
 - Keep a valid retained snapshot when its subsequent viewer export fails.
   Report the two outcomes separately; do not remove a successfully validated
   snapshot merely because the HTML could not be published.
@@ -95,30 +160,31 @@ directory as one validated unit.
 
 - Flush and synchronize staged files and directory metadata before a
   durability-sensitive publication, where supported.
-- Retain one prior versioned backup after explicit overwrite, subject to owner
-  policy for storage and cleanup.
-- Record a generated-artifact inventory in the provenance sidecar; keep
-  signatures and signed release manifests outside this proposal.
+- Add signatures or signed release manifests outside this package.
 
-## Public-command compatibility and owner decisions
+## Public-command behavior
 
-The project builder already has an explicit `overwrite` setting for its HTML
-output. Keep it. The direct standalone exporter currently overwrites a file
-without a flag; the low-level snapshot build replaces the database; and static
-export replaces generated subdirectories. Introduce explicit overwrite options
-for those commands and document the new behavior. The owner must decide whether
-to make refusal immediate or use a short warning/deprecation period for
-existing scripts. Do not silently change the meaning of `overwrite` to include
-the retained snapshot or static-site directory.
+Project `overwrite` continues to apply only to HTML and its sidecar.
+`snapshot_overwrite` independently authorizes replacement of a retained project
+snapshot; low-level snapshot and standalone commands use `--overwrite`.
+Static-site overwrite replaces only a verified viewer-owned inventory, not an
+unmarked legacy site. `--keep-backup` is a separate explicit opt-in and requires
+the corresponding overwrite authorization; the project-level `keep_backup`
+and `snapshot_keep_backup` settings apply to their named artifacts. Successful
+replacements remove the verified backup by default, while the opt-in retains
+the prior artifact. Backups needed for recovery remain on failure. Existing
+snapshots without provenance stay compatible. Portable viewer metadata is
+limited to software name, compact build/export/serving revisions, and whether
+snapshot-build provenance is available.
 
-Before implementation, the owner must also decide whether static overwrite
-replaces the whole site or only a verified viewer-owned inventory, how long
-backups are retained, whether provenance sidecars are required or optional for
-legacy snapshots, and whether a moved viewer may include any additional
-portable identity fields. These choices affect public command behavior,
-storage, and distribution; this document does not make them.
+Local serving, standalone export, and static export validate the same snapshot
+database, manifest, coverage, and available build-provenance identities before
+use. Static publication additionally verifies its complete site inventory and
+ownership marker. Export provenance inventories standalone HTML or static-site
+artifacts; the static ownership marker also inventories its owned provenance
+file.
 
-## Failure-injection acceptance tests
+## Failure-injection review criteria
 
 Use small synthetic snapshots and temporary directories. Preserve sentinel
 files and compare hashes before and after each injected failure.
@@ -157,3 +223,23 @@ an old directory to backup and promoting the staged directory can leave a
 recoverable backup and an incomplete destination. The implementation must
 report these states and preserve recovery material; it must not claim
 transactional or crash-proof publication.
+Creating symbolic links may require elevated Windows permissions, so the
+Windows test suite can report that specific filesystem case as skipped when
+the account cannot create links. The genuine link-protection test must still
+run on a platform that permits link creation; a skip is not a passing link
+test.
+Two earlier targeted Windows deployment-suite runs also encountered a
+transient `WinError 5` during directory promotion. The affected cases passed
+when rerun alone, and the final complete maintained suite passed without
+failures; the transient filesystem error was not waived or converted into a
+skip.
+
+The L4.4b.2a maintained-suite log records 185 tests run, 184 passed, one
+platform-permission skip, and zero failures.
+
+The final L4.4b.2b local maintained-suite run records 187 tests run, 186
+passed, one platform-permission skip, and zero failures. Actual Chrome and
+Edge verification produced 50 passing browser records and 2,338 passing
+assertions. The standard-library-only deployment suite passed all 13 tests;
+the focused provenance suite passed all 9 tests; the focused publication
+suite passed 14 tests with the same Windows symbolic-link permission skip.

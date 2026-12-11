@@ -1104,20 +1104,27 @@ th {{
 """
 
 
+def presentation_token_asset(
+    manifest: dict, design_tokens_path: Path | None = None
+) -> tuple[str, Path | None]:
+    """Identify the token source used by an export and the file read, if any."""
+    if design_tokens_path is not None:
+        return "explicit_override", design_tokens_path
+    if manifest.get("viewer_presentation") is None:
+        return "repository_default", DEFAULT_DESIGN_TOKENS_PATH
+    return "snapshot_manifest", None
+
+
 def resolve_viewer_presentation(
     manifest: dict, design_tokens_path: Path | None = None
 ) -> tuple[dict, dict]:
     """Return validated tokens and metadata, using current defaults for old snapshots."""
     existing = manifest.get("viewer_presentation")
-    if design_tokens_path is not None:
-        tokens = load_design_tokens(design_tokens_path)
-        digest = design_tokens_sha256(design_tokens_path)
-        source = "explicit override"
-        interface_version = VIEWER_INTERFACE_STANDARD_VERSION
-    elif existing is None:
-        tokens = load_design_tokens()
-        digest = design_tokens_sha256(DEFAULT_DESIGN_TOKENS_PATH)
-        source = "default"
+    token_origin, token_asset = presentation_token_asset(manifest, design_tokens_path)
+    if token_asset is not None:
+        tokens = load_design_tokens(token_asset)
+        digest = design_tokens_sha256(token_asset)
+        source = "explicit override" if token_origin == "explicit_override" else "default"
         interface_version = VIEWER_INTERFACE_STANDARD_VERSION
     else:
         if not isinstance(existing, dict):

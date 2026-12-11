@@ -145,9 +145,12 @@ class ConfigurationTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         directory = Path(temporary.name)
-        root = create_adapter_inputs(directory)
-        _, _, pp = create_two_element_mesh(directory)
+        input_directory = directory / "inputs"
+        root = create_adapter_inputs(input_directory)
+        _, _, pp = create_two_element_mesh(input_directory)
         config_path = directory / "config.json"
+        output_directory = directory / "outputs"
+        output_directory.mkdir()
         config = {
             "version": 1,
             "categories": {},
@@ -174,10 +177,10 @@ class ConfigurationTests(unittest.TestCase):
         ]:
             config["categories"] = labels
             config_path.write_text(json.dumps(config), encoding="utf-8")
-            output = directory / name
+            output = output_directory / name
             viewer.build(
                 SimpleNamespace(
-                    input=str(directory),
+                    input=str(input_directory),
                     output=str(output),
                     start_year=2019,
                     utm_zone=10,
@@ -209,7 +212,7 @@ class ConfigurationTests(unittest.TestCase):
                 if baseline is not None:
                     self.assertEqual(rows, baseline)
                 baseline = rows
-            exporter.export(output, Path(viewer.__file__), directory / (name + ".html"))
+            exporter.export(output, Path(viewer.__file__), output_directory / (name + ".html"))
         self.assertEqual(manifest["labels"]["nonponded:OR"], "Shared")
         self.assertEqual(manifest["labels"]["nonponded:GR"], "Shared")
 

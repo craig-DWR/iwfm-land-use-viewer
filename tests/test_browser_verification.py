@@ -117,8 +117,11 @@ _BROWSER_PROBE = r"""
       $('about-interface').textContent==='Version 1.0'&&
       $('about-token-schema').textContent==='Version 1'&&
       $('about-token-asset').textContent.startsWith('explicit override · SHA-256 ')&&
-      $('about-software').textContent==='Not defined'&&
-      $('about-revision').textContent==='Not recorded'&&
+      $('about-software').textContent==='IWFM Land Use Viewer'&&
+      /^[0-9a-f]{12} \((clean|modified) working tree\)$/.test($('about-revision').textContent)&&
+      /^(Unavailable|[0-9a-f]{12} \((clean|modified) working tree\))$/.test($('about-export-revision').textContent)&&
+      /^(Unavailable|[0-9a-f]{12} \((clean|modified) working tree\))$/.test($('about-serving-revision').textContent)&&
+      $('about-provenance').textContent.startsWith('Available and matched to this snapshot')&&
       manifest.project_schema_version===2&&window.__xss!==true,
       JSON.stringify({model:$('about-model').textContent,
         headerLine:$('dataset-line').textContent.replace(/\s+/g,' ').trim(),
@@ -1075,8 +1078,14 @@ _BROWSER_PROBE = r"""
       firstCsvRow[csvHeader.indexOf('model_name')]==='Fixture <img src=x onerror=window.__xss=true> & "declared"' &&
       firstCsvRow[csvHeader.indexOf('dataset_id')]==='browser-fixture' &&
       firstCsvRow[csvHeader.indexOf('dataset_declaration_schema_version')]==='1';
-    check('CSV is analytical-first and carries declared and selection metadata',
-      analyticalColumns===expectedAnalyticalColumns&&hasDeclaredMetadata&&
+    const revisionValuePattern=/^Not recorded$|^[0-9a-f]{12} \((clean|modified) working tree\)$/;
+    const hasRevisionMetadata=
+      /^[0-9a-f]{12} \((clean|modified) working tree\)$/.test(
+        firstCsvRow[csvHeader.indexOf('viewer_build_revision')])&&
+      revisionValuePattern.test(firstCsvRow[csvHeader.indexOf('viewer_export_revision')])&&
+      revisionValuePattern.test(firstCsvRow[csvHeader.indexOf('viewer_serving_revision')]);
+    check('CSV is analytical-first and carries declared, revision and selection metadata',
+      analyticalColumns===expectedAnalyticalColumns&&hasDeclaredMetadata&&hasRevisionMetadata&&
       firstCsvRow[csvHeader.indexOf('selection_type')]==='element'&&
       firstCsvRow[csvHeader.indexOf('export_scope')]==='charted_categories',
       JSON.stringify({columns:csvHeader.slice(0,8),firstCsvRow}));
@@ -1123,7 +1132,9 @@ _BROWSER_PROBE = r"""
         elementCell(row,'selected_element_count')===String(exportedInfo.members.length)&&
         elementCell(row,'export_content')==='element_membership'&&
         elementCell(row,'zone_assignment_status')==='assigned'&&
-        elementCell(row,'zone_name')==='Fixture zone (5-022.11)')&&
+        elementCell(row,'zone_name')==='Fixture zone (5-022.11)'&&
+        elementCell(row,'viewer_build_revision')===firstCsvRow[
+          csvHeader.indexOf('viewer_build_revision')])&&
       elementRows.slice(1).map(row=>elementCell(row,'element_id')).join(',')===
         exportedInfo.members.map(element=>element.id).join(',')&&
       window.__downloadName.includes('_element-ids')&&

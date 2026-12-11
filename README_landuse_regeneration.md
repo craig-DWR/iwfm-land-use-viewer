@@ -24,6 +24,8 @@ or an iwfm-io installation.
 - `c2vsim_landuse_explorer_naip.py` — historical-NAIP compatibility script; keeps the same commands and exposes historical-mode `HTML`.
 - `export_landuse_standalone.py` and `viewer_coverage.py` — select the standalone
   coverage and compress a built SQLite snapshot into one HTML file.
+- `viewer_provenance.py` and `viewer_publication.py` — validate portable
+  provenance and safely publish generated files and static-site directories.
 - `viewer_renderer.py`, `viewer_metadata.py`, `viewer_presentation.py`,
   `viewer_assets/base.html`, `viewer_assets/imagery.json`,
   `viewer_assets/design_tokens.json`, `viewer_assets/about_panel.html`,
@@ -81,8 +83,14 @@ python -S .\export_landuse_standalone.py --data $Snapshot --viewer .\c2vsim_land
 ```
 
 Exporting reads the database without modifying it. Progress messages report
-the records compressed and the final HTML size. Existing HTML outputs at
-those paths are replaced; choose new filenames to keep previous exports.
+the records compressed and the final HTML size. New exports refuse existing
+HTML or provenance sidecars. Use `--overwrite` only when replacing both is
+intended; the new pair is validated before publication and ordinary failures
+attempt to restore the prior pair. The sidecar is useful for review but is not
+required to open or distribute the standalone HTML.
+Pass `--keep-backup` together with `--overwrite` to retain the previous HTML
+and sidecar; the command reports each retained path. Without it, successful
+overwrites remove their backups after verification.
 Optional `--dataset-config` and `--design-tokens` arguments can supply a
 validated dataset declaration and a complete presentation-token asset when
 exporting an existing snapshot. The same optional overrides are available for
@@ -141,6 +149,11 @@ Local `serve` and static-site `export-web` continue to expose the full
 snapshot; restricted periods are not supported for those deployment forms.
 The standalone About panel distinguishes snapshot endpoint coverage from the
 viewer chart period and common July 1 map years.
+Each standalone export also writes a sibling `<filename>.provenance.json`
+record. It identifies the source snapshot and export artifacts, records
+verified software and template facts, and marks original-input verification
+unavailable for snapshot-only exports. Existing snapshots without build
+provenance remain exportable and are labeled as such.
 In standalone metadata, `snapshot_coverage.common_map_end` is the snapshot's
 original exclusive common endpoint. The viewer's `coverage_end` is the
 exclusive common endpoint after applying any end bound. It is not necessarily
@@ -171,15 +184,17 @@ The coverage start must be at or before January 1 of the display year. The
 adapter retains each source's own intervals and coverage; it does not treat
 missing input as zero.
 
-To retain comprehensive snapshot history within the existing storage rules, set
-`map.start_year` to the earliest full display year whose January 1 is on or
-after the authoritative coverage start and whose July 1 is covered by every
-source. For example, choose 1974 for an October 1, 1973 authoritative start
-if all sources cover July 1, 1974. Initial partial-year records can be retained
-subject to the builder's endpoint cutoff (January 1 of the year before
-`map.start_year`) and authoritative coverage rules. A retained endpoint does
-not establish coverage before the authoritative start, and the viewer does
-not offer a full calendar-year chart for the initial partial year.
+To retain comprehensive snapshot history within the existing storage rules,
+set `map.start_year` to the earliest full display year whose January 1 is on
+or after the authoritative coverage start and whose July 1 is covered by
+every source. For example, choose 1974 for an October 1, 1973 authoritative
+start if all sources cover July 1, 1974. The builder can retain eligible
+initial partial-year endpoints subject to its cutoff (January 1 of the year
+before `map.start_year`) and authoritative coverage rules; it does not claim
+to retain original input records earlier than the model's authoritative
+coverage. A retained endpoint does not establish coverage before that start,
+and the viewer does not offer a full calendar-year chart for the initial
+partial year.
 
 Project format 1 remains supported with its existing path behavior. Format 2
 adds an optional `inputs.model_directory`; when present, model input paths are
@@ -428,13 +443,51 @@ reference, `map.start_year`, explicit coordinates/units, imagery mode, and
 	2022. It changes the available imagery controls, not land-use dates.
 - `inputs.zone_definition` is optional. It must be a verified horizontal
 	element mapping (`ZEXTENT=1`) in a matching ZBudget/ZoneDef DAT or ZIP.
-- `snapshot_directory` is optional and must be new or empty. Omit it for
-	temporary intermediates. The command never deletes a user-supplied directory;
-	a failed retained build may leave intermediates there for inspection.
-- Existing final HTML is protected. `overwrite: true` explicitly permits
-	replacement only after successful export. Default no-overwrite publication
-	needs filesystem hard-link support, such as NTFS, and fails safely otherwise.
-	Choose a new filename rather than overriding protection unintentionally.
+- `snapshot_directory` is optional and must be new or empty by default. Omit it
+  for temporary intermediates. `snapshot_overwrite: true` separately
+  authorizes replacement of an existing complete viewer snapshot; it does not
+  authorize replacing the HTML. A successful retained snapshot remains
+  available if the later viewer export fails.
+- `keep_backup: true` retains the previous HTML/sidecar pair and requires
+  `overwrite: true`. `snapshot_keep_backup: true` separately retains the
+  previous configured snapshot and requires both `snapshot_directory` and
+  `snapshot_overwrite: true`. Each setting applies only to its named artifact;
+  the command reports retained paths.
+- Existing final HTML and its provenance sidecar are protected.
+  `overwrite: true` explicitly permits replacing that pair only after a
+  successful export. Snapshot replacement requires the separate
+  `snapshot_overwrite: true` setting. Default no-overwrite HTML publication
+  needs filesystem hard-link support, such as NTFS, and fails safely otherwise.
+  Choose a new filename rather than overriding protection unintentionally.
+- To replace an existing populated snapshot with the low-level `build` command,
+  pass `--overwrite`; the existing snapshot must be complete and valid. New or
+  empty snapshot destinations do not need that flag. Add `--keep-backup` only
+  with `--overwrite` to retain the prior snapshot. The standalone exporter
+  also accepts `--overwrite` for its HTML and sidecar pair, with the same
+  optional `--keep-backup` behavior.
+- Static `export-web` refuses a populated destination by default. Its
+  `--overwrite` option replaces only a site whose viewer ownership record and
+  exact generated-file inventory verify; older unmarked sites must be exported
+  to a new directory. Use `--keep-backup` with `--overwrite` to retain the prior
+  site. Static sites include `export-provenance.json` and explicit unrestricted
+  snapshot, chart, source, and map-display coverage metadata.
+
+New snapshot, standalone, and static outputs carry separate provenance
+records. A missing build record on an older snapshot is reported as
+unavailable rather than inferred. Provenance records avoid absolute paths and
+credentials, but user-supplied dataset declarations and file names still need
+review before distribution. Snapshot input roles include the mesh, model
+mains, active land-use component and acreage files, and any zone definition.
+When a project copies its zone file for the build, provenance records the
+configured source and verifies that the consumed copy has the same SHA-256.
+The snapshot build revision is separate from the revision serving or exporting
+that snapshot; modified working trees are identified as such. A matching
+artifact hash establishes that the recorded bytes match the file, but does not
+authenticate who created the record or independently prove every historical
+claim within it. Dataset declarations remain owner-supplied. Same-volume
+staging and rollback cover ordinary process failures; they do not guarantee
+recovery from power loss, abrupt termination, filesystem-specific failures,
+or hostile concurrent changes.
 
 Project preflight validates the metadata it accepts, then the adapter validates
 full area records during the build. The reader is pinned to 2.18.0
