@@ -1112,19 +1112,50 @@ adopting any of these conventions.
   on rerun. The accepted
   SQLite and manifest hashes remained unchanged, and no operational inputs
   were rebuilt.
-- **Remaining L4.4b.2 requirements:** Portable build and export provenance,
-  safe output publication and overwrite protection, backup and recovery
-  behavior, and distribution review of embedded metadata remain open and
-  depend on the owner's D06 decisions.
-- **D06 proposal — Portable provenance and safe output publication (awaiting
-  owner approval):** The standalone
-  [D06 decision proposal](d06-decision-proposal.md) considers separate
-  snapshot-build and viewer-export provenance records, safe portable viewer
-  metadata, output-publication protections, and failure-injection acceptance
-  tests. It keeps declared dataset identity separate from verified facts,
-  identifies external inputs by role and hash rather than copying them, and
-  excludes personal paths and credentials. It is not approval to change
-  project or manifest schemas, public command behavior, or output publication.
+- **L4.4b.2 authorization and implementation (accepted December 11, 2026):**
+  The owner authorized the bounded D06 package for portable snapshot/export
+  provenance and safer output publication. Independent review accepted the
+  principal architecture and P01–P05 corrections. The accepted implementation
+  adds versioned sidecars, compact portable viewer metadata, staged output
+  validation, explicit overwrite scopes, and recoverable ordinary-failure
+  handling. Declared dataset identity remains separate from measured facts;
+  original IWFM inputs are not reverified during snapshot-only exports.
+  Numerical calculations, geometry, geographic assignments, dependencies,
+  and shared standards are outside this change.
+- **P01–P08 dispositions:** P01–P05 were accepted in the preceding review.
+  P06 generated and independently checked representative snapshot-build,
+  standalone-export, and static-export provenance, including configured-zone
+  source/copy identities and the static ownership inventory. P07 records
+  explicit, repository-default, and inherited design-token origins accurately;
+  standalone and static tests cover all three, including inherited tokens
+  after removal of their original file. P08 verifies serving and both export
+  modes report unavailable revisions in source distributions without Git
+  metadata, including a copy nested in an unrelated repository.
+- **L4.4b.2 local verification (December 11, 2026):** The final maintained
+  suite ran 187 tests: 186 passed, one Windows symbolic-link permission test
+  was skipped (`WinError 1314`), and there were no failures. Actual Chrome
+  158 and Edge 159 verification produced 50 passing browser records and 2,338
+  passing assertions. Thirteen standard-library-only deployment tests and
+  nine focused provenance tests passed; the focused publication suite passed
+  14 tests with the same symbolic-link permission skip. Ruff confirmed 31
+  Python files formatted, and `git diff --check` passed. Two earlier targeted
+  Windows deployment runs encountered transient `WinError 5` during directory
+  promotion; the affected cases passed in isolation and the final full suite
+  passed without failures or waived checks.
+- **Accepted implementation and hosted CI:** Commit
+  `634efbc9c01bf0e4050e58750c7c79a0e03b4eb8`
+  ([hosted CI run 48854972731](https://github.com/craig-DWR/iwfm-land-use-viewer/actions/runs/48854972731))
+  passed on `windows-2025`. It ran all 187 maintained tests with no skips or
+  failures and required actual Microsoft Edge 158.0.4370.61 execution: 25
+  passing browser records and 1,169 passing assertions across current and
+  historical-NAIP imagery and the tested deployment modes. Dependency
+  integrity, pinned-environment checks, and Ruff formatting passed.
+- **D06 implementation record:** The
+  [D06 decision record](d06-decision-proposal.md) documents the authorized
+  behavior and remaining filesystem limits. It does not approve licensing,
+  release, or external distribution. Legacy snapshots without build
+  provenance remain usable; unmarked static sites require a new output
+  directory rather than in-place overwrite.
 - **Configuration defaults (owner direction, December 7, 2026):** In
   coordination with LU-03, evaluate explicit ZoneBudget file selection and
   consequential model-specific defaults. Do not apply C2VSimFG-specific
@@ -1468,9 +1499,8 @@ The proposed sequence is L4.1 browser verification and safe-rendering
 foundation; L4.2 configuration and shared visual foundation; L4.3 maps,
 geographic controls, and chart presentation; and L4.4 export capabilities and
 integrated interface acceptance. L4.3 and L4.4a are accepted.
-L4.4b.1 export modernization is accepted. The D06 provenance and safe-output
-proposal awaits owner approval, and L4.4b.2 has not started. V10 is assigned
-to L4.4c.
+L4.4b.1 export modernization and the bounded L4.4b.2 D06 implementation are
+accepted. V10 is assigned to L4.4c.
 LU-03 remains closed. LU-06, LU-11, LU-12, and LU-13 remain open for external
 user acceptance, JavaScript maintainability, export work, portable
 provenance, integrated verification, and

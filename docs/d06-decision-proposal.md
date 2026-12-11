@@ -2,9 +2,10 @@
 
 **Status:** The owner approved D06 in full before L4.4b.2 began. Independent
 review accepted the principal architecture and P01–P05 corrections. P06–P08
-are implemented locally and final local verification passed; hosted CI remains
-a condition for technical implementation acceptance. This approval is not release,
-licensing, or external-distribution authorization.
+are implemented in commit `634efbc9c01bf0e4050e58750c7c79a0e03b4eb8`;
+hosted CI run [48854972731](https://github.com/craig-DWR/iwfm-land-use-viewer/actions/runs/48854972731)
+passed for that exact commit. The bounded implementation is accepted. This
+approval is not release, licensing, or external-distribution authorization.
 
 ## Decision scope
 
@@ -243,3 +244,10 @@ Edge verification produced 50 passing browser records and 2,338 passing
 assertions. The standard-library-only deployment suite passed all 13 tests;
 the focused provenance suite passed all 9 tests; the focused publication
 suite passed 14 tests with the same Windows symbolic-link permission skip.
+
+Hosted CI for the accepted implementation commit ran on `windows-2025`,
+required Microsoft Edge, and completed the same 187-test maintained suite
+with no skips or failures. Edge 158.0.4370.61 produced 25 passing browser
+records and 1,169 passing assertions across current and historical-NAIP
+imagery and the tested deployment modes. Dependency integrity, pinned
+environment checks, and Ruff formatting also passed.
