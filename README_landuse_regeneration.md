@@ -212,7 +212,7 @@ appear in About, the applicable boundary disclosure, or the technical figure;
 they do not verify a geographic assignment or change geometry, acreage, or
 input coverage. Use `figure_note` for explicit, publication-oriented dataset
 qualifications needed to interpret a technical figure. The PNG does not copy
-`status_note` automatically; the full status note remains available in About
+dataset status or `status_note` automatically; both remain available in About
 and CSV metadata. Review these declarations before sharing a viewer. An
 optional design-token file may use either complete version-1 structure: the
 original boundary fields (`map_boundary`, `boundary_width_px`, and
@@ -341,13 +341,13 @@ reproduction point, not a supported current build path.
 - PNG export creates a 1440-pixel-wide technical figure with a minimum height
   of 1000 pixels; additional legend rows increase its height. It includes the
   geographic title, model, dataset version, plotted period, selected area,
-  series colors, dataset status, any explicit figure note, and the export date.
-  A gap note appears only when a plotted interval has unavailable input
-  coverage; covered zero remains distinct. Unequal source-coverage dates are
-  identified in the footer, with intervals noted as not extrapolated. The image
-  is painted through the chart's shared renderer without a transient
-  inspection cursor. Dataset status notes are retained in About and CSV
-  metadata, not copied automatically into PNG footers.
+  and series colors. The footer includes the browser's local export date, any
+  explicitly configured figure note, and the applicable geographic
+  qualification for a subbasin. A gap note appears when no plotted category
+  has data for an interval. If only some categories have data for an interval,
+  the footer instead notes that availability varies by category. Both notes
+  appear only if both conditions occur. A covered zero is not a gap. The
+  image uses the chart's shared renderer without the inspection cursor.
 
 ## Quick checks after regenerating
 

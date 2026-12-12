@@ -1510,53 +1510,22 @@ _BROWSER_PROBE = r"""
       geographyFooter.includes(manifest.dataset.geographic_qualification.figure),
       geographyFooter);
     const originalFigureNote=manifest.dataset.figure_note;
-    const originalStatusNote=manifest.dataset.status_note;
     const originalGeographicFigure=manifest.dataset.geographic_qualification.figure;
     const originalGeographicLegend=manifest.dataset.geographic_qualification.legend;
     const requiredGeographicFigure=
       'Subbasin boundaries are approximated using model elements. '
         +'Acreages may differ from those published in Bulletin 118.';
     manifest.dataset.geographic_qualification.figure=requiredGeographicFigure;
-    const exactGeographyFooter=chartFigureMetadata(
-      {...exportedInfo,type:'subbasin'},chartState
-    ).footer;
-    check('technical figure supports the required concise geographic disclosure',
-      exactGeographyFooter.includes(requiredGeographicFigure),exactGeographyFooter);
-    manifest.dataset.geographic_qualification.figure=originalGeographicFigure;
     delete manifest.dataset.figure_note;
-    const noFigureNoteFooter=chartFigureMetadata(
-      {...exportedInfo,type:'subbasin'},chartState
-    ).footer;
-    check('technical figures do not substitute the dataset status note for a figure note',
-      !noFigureNoteFooter.includes(originalStatusNote)&&
-      !noFigureNoteFooter.some(note=>note.includes('Dataset limitations are not recorded.')),
-      noFigureNoteFooter);
-    delete manifest.dataset.geographic_qualification.figure;
-    const longGeographicFallback=
-      'Synthetic boundary qualification remains limited to this model-element representation. '
-        .repeat(12).trim();
-    manifest.dataset.geographic_qualification.legend=longGeographicFallback;
-    const genericQualificationFooter=chartFigureMetadata(
-      {...exportedInfo,type:'subbasin'},chartState
-    ).footer;
-    const fallbackFigure=planTechnicalFigure(
-      document.createElement('canvas').getContext('2d'),
-      chartFigureMetadata({...exportedInfo,type:'subbasin'},chartState),
-      chartState.groupsNow
-    );
-    check('geographic figure qualifications fall back and wrap when no figure note is declared',
-      !genericQualificationFooter.includes(originalStatusNote)&&
-      genericQualificationFooter.includes(longGeographicFallback)&&
-      fallbackFigure.footer.height>PNG_FIGURE.footerLineHeight&&
-      fallbackFigure.footer.lines.join(' ').includes(longGeographicFallback),
-      JSON.stringify({footer:genericQualificationFooter,lines:fallbackFigure.footer.lines}));
+    const expectedExportDate=()=>
+      `Exported ${new Intl.DateTimeFormat('en-US',{dateStyle:'long'}).format()}.`;
     const gapGroup={id:'synthetic-gap',codes:['synthetic-gap']};
     const gapKey=chartSeriesKey(gapGroup);
     const completeFigureState={
       groupsNow:[gapGroup],
       rows:[
         {date:'2019-01-01',values:new Map([[gapKey,0]])},
-        {date:'2019-02-01',values:new Map([[gapKey,0]])}
+        {date:'2019-02-01',values:new Map([[gapKey,null]])}
       ]
     };
     const unavailableFigureState={
@@ -1567,13 +1536,20 @@ _BROWSER_PROBE = r"""
       ]
     };
     const figureInfo={type:'element',title:'Synthetic element',acres:1,regions:[]};
-    const gapText=
-      'Gaps in the plotted series indicate unavailable input coverage; a covered zero is distinct.';
+    const gapText='Gaps indicate periods for which data are unavailable.';
+    const variedText='Data availability varies by land use category.';
     const completeFooter=chartFigureMetadata(figureInfo,completeFigureState).footer;
+    const subbasinInfo={...exportedInfo,type:'subbasin'};
+    const subbasinFooter=chartFigureMetadata(subbasinInfo,completeFigureState).footer;
     const unavailableFooter=chartFigureMetadata(figureInfo,unavailableFigureState).footer;
-    check('technical figures disclose gaps only when plotted intervals lack coverage',
-      !completeFooter.includes(gapText)&&unavailableFooter.includes(gapText),
-      JSON.stringify({completeFooter,unavailableFooter}));
+    const exportDate=expectedExportDate();
+    check('continuous element and subbasin PNGs have only applicable footer notes',
+      JSON.stringify(completeFooter)===JSON.stringify([exportDate])&&
+      JSON.stringify(subbasinFooter)===JSON.stringify([requiredGeographicFigure,exportDate]),
+      JSON.stringify({completeFooter,subbasinFooter}));
+    check('a plotted interval with no available data gets only the gap disclosure and date',
+      JSON.stringify(unavailableFooter)===JSON.stringify([gapText,exportDate]),
+      unavailableFooter);
     const earlierCoverageGroup={id:'earlier-coverage',codes:['earlier-coverage']};
     const laterCoverageGroup={id:'later-coverage',codes:['later-coverage']};
     const unequalCoverageState={
@@ -1593,16 +1569,33 @@ _BROWSER_PROBE = r"""
         ])}
       ]
     };
-    const unequalCoverageNote=
-      'Plotted source coverage differs: begins January 1, 2019 to February 1, 2019. '
-        +'Intervals are not extrapolated.';
-    const unequalCoverageMetadata=chartFigureMetadata(figureInfo,unequalCoverageState);
-    check('technical figure footer identifies unequal source coverage and non-extrapolation',
-      unequalCoverageMetadata.footer.includes(unequalCoverageNote)&&
-      !unequalCoverageMetadata.context.includes(unequalCoverageNote),
-      JSON.stringify(unequalCoverageMetadata));
+    const unequalFooter=chartFigureMetadata(figureInfo,unequalCoverageState).footer;
+    const mixedCoverageState={...unequalCoverageState,rows:[
+      ...unequalCoverageState.rows.slice(0,-1),
+      {date:'2019-03-01',values:new Map()},
+      {date:'2019-04-01',values:new Map()}
+    ]};
+    const mixedFooter=chartFigureMetadata(figureInfo,mixedCoverageState).footer;
+    check('PNG coverage notes distinguish category-dependent availability from a shared gap',
+      JSON.stringify(unequalFooter)===JSON.stringify([variedText,exportDate])&&
+      JSON.stringify(mixedFooter)===JSON.stringify([gapText,variedText,exportDate]),
+      JSON.stringify({unequalFooter,mixedFooter}));
+    delete manifest.dataset.geographic_qualification.figure;
+    const longGeographicFallback=
+      'Synthetic boundary qualification remains limited to this model-element representation. '
+        .repeat(12).trim();
+    manifest.dataset.geographic_qualification.legend=longGeographicFallback;
+    const fallbackMetadata=chartFigureMetadata(subbasinInfo,completeFigureState);
+    const fallbackFigure=planTechnicalFigure(
+      document.createElement('canvas').getContext('2d'),fallbackMetadata,
+      completeFigureState.groupsNow
+    );
+    check('geographic figure qualifications fall back and wrap when no figure note is declared',
+      JSON.stringify(fallbackMetadata.footer)===JSON.stringify([longGeographicFallback,exportDate])&&
+      fallbackFigure.footer.height>PNG_FIGURE.footerLineHeight&&
+      fallbackFigure.footer.lines.join(' ').includes(longGeographicFallback),
+      JSON.stringify({footer:fallbackMetadata.footer,lines:fallbackFigure.footer.lines}));
     manifest.dataset.figure_note=originalFigureNote;
-    manifest.dataset.status_note=originalStatusNote;
     manifest.dataset.geographic_qualification.figure=originalGeographicFigure;
     manifest.dataset.geographic_qualification.legend=originalGeographicLegend;
     const preciseRecord={...selectedData.series.nonponded[0],
@@ -1763,22 +1756,18 @@ _BROWSER_PROBE = r"""
         figureStyles.some(font=>font.startsWith('15px'))&&
         figureText.some(text=>text.startsWith('Land use history — '))&&
         figureText.some(text=>text.includes('January 2019–September 2020'))&&
-        figureText.join(' ').includes('Synthetic fixture; no operational inputs.')&&
-        figureText.join(' ').includes('Dataset status: development.')&&
-        (figureText.join(' ').includes(
-          'Gaps in the plotted series indicate unavailable input coverage; a covered zero is distinct.'
-        )===chartState.rows.slice(0,-1).some(row=>
-          chartState.groupsNow.some(group=>{
-            const value=chartValue(row,group);
-            return value===null||value===undefined;
-          })
-        ))&&
-        figureText.join(' ').includes('UTC. See CSV for detailed provenance.')&&
         !figureText.some(text=>text.includes('Map date')||text==='Chart series')&&
         figureText.includes('Shared (nonponded:OR)')&&
         figureText.includes('Shared (nonponded:GR)'),
       JSON.stringify({dimensions:[pngHeader.getUint32(16),pngHeader.getUint32(20)],
         figureText,figureStyles}));
+    check('PNG paints the configured figure note and exact export date without rejected wording',
+      figureText.at(-1)===expectedExportDate()&&
+      figureText.includes('Synthetic fixture; no operational inputs.')&&
+      !/Specified land use inputs|Dataset status:|Gaps in the plotted series|Plotted source coverage|Intervals are not extrapolated|\bUTC\b|See CSV/i
+        .test(figureText.join(' '))&&
+      !figureText.join(' ').includes(manifest.dataset.status_note),
+      figureText);
     const scales=[0,0.004,137,222214,1000000].map(value=>window.niceAcreageScale([value]));
     check('acreage axis uses readable rounded maxima with four to six intervals',
       JSON.stringify(scales[0])===JSON.stringify({maximum:1,step:0.25,intervals:4})&&
@@ -2422,13 +2411,15 @@ _RESTRICTED_COVERAGE_PROBE = r"""
             cell('1994-06-01','N')===''&&cell('1994-06-01','P')==='101')),
           JSON.stringify({scope,first:rows.slice(0,4),last:rows.slice(-4)}));
       }
-      const coverageNote=plottedCoverageNote(chartState);
-      check('figure notes independent plotted source endings only when they differ',
-        startOnly
-          ?coverageNote==='Plotted source coverage differs: ends December 31, 1993 to May 31, 1994. '
-            +'Intervals are not extrapolated.'
-          :coverageNote==='',
-        coverageNote);
+      const coverageNotes=chartFigureMetadata(selectedGeography(),chartState).footer.slice(0,-1);
+      // After June 1, 1994, the grouped P/N series and native series are both unavailable.
+      const expectedCoverageNotes=startOnly?[
+        'Gaps indicate periods for which data are unavailable.',
+        'Data availability varies by land use category.'
+      ]:[];
+      check('figure discloses both unequal availability and a fully unavailable tail',
+        JSON.stringify(coverageNotes)===JSON.stringify(expectedCoverageNotes),
+        coverageNotes);
       $('nonpondedgroup').checked=false;
       document.querySelectorAll('.cat').forEach(box=>{box.checked=box.value==='P'});
       renderDetail();

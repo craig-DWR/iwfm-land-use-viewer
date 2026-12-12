@@ -1477,9 +1477,10 @@ adopting any of these conventions.
   source intervals. No numerical values or interval semantics were changed.
 - **V15 — Technical PNG and export conventions:** Implemented with concise
   qualified footers, generic case-preserving portable filenames, and the
-  geographic-qualification fallback. PNG footers use only an explicitly
-  declared figure note, disclose gaps only when a plotted interval lacks
-  coverage, and identify unequal source endpoints without extrapolation.
+  geographic-qualification fallback. PNG footers show the local export date,
+  optional explicit figure notes, and coverage disclosures only where needed.
+  Shared gaps and category-dependent availability are described without
+  repeating the dataset status or the detailed source endpoints.
   Analytical precision, half-open intervals, CSV scopes, and membership
   behavior remain unchanged.
 - **V16 — Interface Standard v1.1 conformance and coordination:** The
@@ -1497,9 +1498,10 @@ adopting any of these conventions.
   fills while retaining internal boundaries. These land-use corrections do
   not change geography, calculations, or the diversion repository. The
   consolidated owner review and confirmation of C07-C11 are complete. The
-  C12 figure-footer refinement was authorized and verified in current and
-  historical-NAIP viewers; final operational confirmation and coordinated
-  acceptance remain pending.
+  C12 footer wording correction keeps the approved subbasin qualification
+  and removes the unrequested general notes. The historical reference does
+  not supply a separate figure note. No further comprehensive owner
+  operational testing is required; formal coordinated acceptance is separate.
 
 ### LU-13 — Release, licensing, technical documentation, and maintenance practices
 
@@ -1547,13 +1549,11 @@ geographic controls, and chart presentation; and L4.4 export capabilities and
 integrated interface acceptance. L4.3 and L4.4a are accepted.
 L4.4b.1 export modernization and the bounded L4.4b.2 D06 implementation are
 accepted. The L4.4c.3 land-use candidate has completed consolidated owner
-review and C07-C11 confirmation. Its C12 figure-footer refinement passed
-local verification and hosted CI for commit
-`0ffc1d482230efc0535b8b52ed96c6b2e813cdfd`; the brief final operational
-confirmation and formal coordinated acceptance remain pending. Interface
-Standard v1.0 remains governing and proposed v1.1 is not adopted. The
-candidate does not include diversion changes, external distribution
-authorization, or L5 work.
+review and C07-C11 confirmation. The C12 closeout evidence records the final
+footer wording checks and the operational candidate's clean source revision.
+Formal coordinated acceptance is separate. Interface Standard v1.0 remains
+governing and proposed v1.1 is not adopted. The candidate does not include
+diversion changes, external distribution authorization, or L5 work.
 LU-03 remains closed. LU-06, LU-11, LU-12, and LU-13 remain open for external
 user acceptance, JavaScript maintainability, export work, portable
 provenance, integrated verification, and

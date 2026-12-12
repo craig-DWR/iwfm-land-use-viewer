@@ -703,32 +703,21 @@ function figurePeriodText(start,endExclusive){
   const day={month:'long',day:'numeric',year:'numeric'};
   return `${figureDate(start,day)}–${figureDate(last,day)}`;
 }
-// Sources are independent, so the plotted period is not a common coverage
-// period. When plotted series begin or end on different dates, say so.
-function plottedCoverageNote(state){
-  const starts=new Set(),ends=new Set();
-  for(const group of state.groupsNow){
-    let first=null,last=null;
-    for(let index=0;index<state.rows.length-1;index++){
-      const value=chartValue(state.rows[index],group);
-      if(value===null||value===undefined)continue;
-      if(first===null)first=state.rows[index].date;
-      last=state.rows[index+1].date;
-    }
-    if(first!==null){starts.add(first);ends.add(last)}
+function plottedCoverageNotes(state){
+  let hasSharedGap=false,availabilityVaries=false;
+  // The last row marks the exclusive end; it does not start a plotted interval.
+  for(const row of state.rows.slice(0,-1)){
+    const availableCount=state.groupsNow.filter(group=>{
+      const value=chartValue(row,group);
+      return value!==null&&value!==undefined;
+    }).length;
+    if(availableCount===0)hasSharedGap=true;
+    else if(availableCount<state.groupsNow.length)availabilityVaries=true;
   }
-  const day={month:'long',day:'numeric',year:'numeric'};
-  const range=(values,lastDay)=>{
-    const sorted=[...values].sort();
-    const shown=sorted.map(date=>figureDate(lastDay?previousDay(date):date,day));
-    return `${shown[0]} to ${shown.at(-1)}`;
-  };
   const notes=[];
-  if(starts.size>1)notes.push(`begins ${range(starts,false)}`);
-  if(ends.size>1)notes.push(`ends ${range(ends,true)}`);
-  return notes.length
-    ?`Plotted source coverage differs: ${notes.join('; ')}. Intervals are not extrapolated.`
-    :'';
+  if(hasSharedGap)notes.push('Gaps indicate periods for which data are unavailable.');
+  if(availabilityVaries)notes.push('Data availability varies by land use category.');
+  return notes;
 }
 function figureGeographicTitle(info){
   if(info.type!=='subbasin')return info.title;
@@ -744,31 +733,21 @@ function chartFigureMetadata(info,state){
   const area=info.acres.toLocaleString(undefined,{maximumFractionDigits:1});
   const regions=(info.type==='element'||info.type==='elements')&&info.regions.length
     ?` · Subregion${info.regions.length===1?'':'s'} ${info.regions.join(', ')}`:'';
-  const coverageNote=plottedCoverageNote(state);
-  const hasPlottedGaps=state.rows.slice(0,-1).some(row=>
-    state.groupsNow.some(group=>{
-      const value=chartValue(row,group);
-      return value===null||value===undefined;
-    })
-  );
-  const status=dataset.status||CSV_UNAVAILABLE;
   const geography=dataset.geographic_qualification||{};
   const geographyNote=info.type==='subbasin'
     ?geography.figure||geography.legend||geography.about:'';
+  const exportDate=new Date().toLocaleDateString('en-US',{
+    month:'long',day:'numeric',year:'numeric'
+  });
   return {
     title:`Land use history — ${figureGeographicTitle(info)}`,
     subtitle:`${modelName} · ${version} · ${figurePeriodText(state.rows[0].date,state.rows.at(-1).date)}`,
     context:[`Selected area: ${area} acres${regions}`],
     footer:[
-      'Specified land use inputs, not simulated results.',
-      ...(hasPlottedGaps
-        ?['Gaps in the plotted series indicate unavailable input coverage; a covered zero is distinct.']
-        :[]),
-      ...(coverageNote?[coverageNote]:[]),
-      `Dataset status: ${status}.`,
+      ...plottedCoverageNotes(state),
       ...(dataset.figure_note?[dataset.figure_note]:[]),
       ...(geographyNote?[geographyNote]:[]),
-      `Exported ${new Date().toISOString().slice(0,10)} UTC. See CSV for detailed provenance.`
+      `Exported ${exportDate}.`
     ]
   };
 }
