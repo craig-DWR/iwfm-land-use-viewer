@@ -33,6 +33,7 @@ _SECTIONS = {
         "map_element_edge",
         "map_selection",
         "map_hover",
+        "map_domain_boundary",
         "map_boundary",
         "map_subbasin",
         "map_subbasin_halo",
@@ -88,6 +89,8 @@ _SECTIONS = {
         "selection_width_px",
         "hover_width_px",
         "selection_halo_width_px",
+        "domain_boundary_width_px",
+        "domain_boundary_halo_width_px",
         "boundary_width_px",
         "boundary_halo_width_px",
         "subregion_boundary_dash_px",
@@ -100,6 +103,15 @@ _SECTIONS = {
         "cursor_width_px",
         "marker_radius_px",
         "grid_width_px",
+    ),
+}
+_LEGACY_SECTIONS = {
+    **_SECTIONS,
+    "colors": tuple(key for key in _SECTIONS["colors"] if key != "map_domain_boundary"),
+    "map": tuple(
+        key
+        for key in _SECTIONS["map"]
+        if key not in ("domain_boundary_width_px", "domain_boundary_halo_width_px")
     ),
 }
 _HEX_COLOR = re.compile(r"#[0-9A-Fa-f]{6}")
@@ -123,8 +135,18 @@ def load_design_tokens(path: Path = DEFAULT_DESIGN_TOKENS_PATH) -> dict:
         raise ValueError(f"{path.name}: {error}") from None
     except OSError as error:
         raise ValueError(f"{path.name}: cannot read design tokens: {error}") from None
-    validate_design_tokens(settings)
-    return settings
+    return normalize_design_tokens(settings)
+
+
+def _is_legacy_design_tokens(settings: dict) -> bool:
+    colors = settings.get("colors")
+    map_settings = settings.get("map")
+    return (
+        isinstance(colors, dict)
+        and isinstance(map_settings, dict)
+        and set(colors) == set(_LEGACY_SECTIONS["colors"])
+        and set(map_settings) == set(_LEGACY_SECTIONS["map"])
+    )
 
 
 def validate_design_tokens(settings: object) -> None:
@@ -140,7 +162,8 @@ def validate_design_tokens(settings: object) -> None:
     if type(schema_version) is not int or schema_version != DESIGN_TOKEN_SCHEMA_VERSION:
         raise ValueError(f"design token schema_version must be {DESIGN_TOKEN_SCHEMA_VERSION}")
 
-    for section, keys in _SECTIONS.items():
+    sections = _LEGACY_SECTIONS if _is_legacy_design_tokens(settings) else _SECTIONS
+    for section, keys in sections.items():
         values = settings[section]
         if not isinstance(values, dict) or set(values) != set(keys):
             raise ValueError(f"design-token section {section!r} has missing or unknown values")
@@ -178,6 +201,25 @@ def validate_design_tokens(settings: object) -> None:
         raise ValueError("layout.details_min_width_px must not exceed details_width_px")
 
 
+def normalize_design_tokens(settings: dict) -> dict:
+    """Resolve the original v1 boundary tokens to the expanded v1 presentation."""
+    validate_design_tokens(settings)
+    if not _is_legacy_design_tokens(settings):
+        return settings
+    return {
+        **settings,
+        "colors": {
+            **settings["colors"],
+            "map_domain_boundary": settings["colors"]["map_boundary"],
+        },
+        "map": {
+            **settings["map"],
+            "domain_boundary_width_px": settings["map"]["boundary_width_px"],
+            "domain_boundary_halo_width_px": settings["map"]["boundary_halo_width_px"],
+        },
+    }
+
+
 def _valid_number(value: object, *, minimum: float, maximum: float) -> bool:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return False
@@ -202,7 +244,7 @@ def design_tokens_sha256(path: Path) -> str:
 
 def css_custom_properties(settings: dict) -> str:
     """Translate validated tokens to CSS custom properties with safe units."""
-    validate_design_tokens(settings)
+    settings = normalize_design_tokens(settings)
     declarations = []
     for section, values in settings.items():
         if section == "schema_version":
@@ -225,7 +267,7 @@ def css_custom_properties(settings: dict) -> str:
 
 def viewer_styles(settings: dict) -> str:
     """Build readable CSS overrides for shared viewer and canvas presentation."""
-    validate_design_tokens(settings)
+    settings = normalize_design_tokens(settings)
     layout = settings["layout"]
     properties = css_custom_properties(settings)
     return f"""
@@ -479,8 +521,9 @@ fieldset,
   font-weight: 600;
 }}
 .navigation-entry {{
+  position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   gap: 0.3rem;
 }}
 .navigation-entry input {{
@@ -493,6 +536,38 @@ fieldset,
   margin: 0;
   padding: 0.2rem 0.55rem;
   font-size: var(--type-small-text);
+}}
+.navigation-entry .navigation-options-toggle {{
+  display: grid;
+  place-items: center;
+  min-width: 2rem;
+  padding: 0.2rem;
+}}
+#gotooptions {{
+  position: absolute;
+  top: calc(100% + 0.15rem);
+  right: 0;
+  left: 0;
+  z-index: 8;
+  box-sizing: border-box;
+  max-height: 14rem;
+  overflow-y: auto;
+  border: 1px solid var(--colors-panel-border);
+  border-radius: var(--spacing-control-radius);
+  background: var(--colors-panel-background);
+  box-shadow: 0 2px 8px #0003;
+}}
+#gotooptions[hidden] {{
+  display: none;
+}}
+#gotooptions [role="option"] {{
+  padding: 0.35rem 0.55rem;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}}
+#gotooptions [role="option"][aria-selected="true"],
+#gotooptions [role="option"]:hover {{
+  background: var(--colors-active-control-background);
 }}
 #navigation-status {{
   min-height: 0;
@@ -554,6 +629,71 @@ fieldset,
   display: flex;
   gap: 0.3rem;
   margin-top: 0.25rem;
+}}
+#maplegendstack {{
+  position: absolute;
+  left: var(--spacing-panel-gap);
+  bottom: calc(var(--spacing-panel-gap) + 12px);
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.35rem;
+  width: min(calc(var(--map-legend-width) + 24px), calc(100% - 24px));
+  pointer-events: none;
+}}
+#maplegend,
+#geographiclegend {{
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--colors-panel-border);
+  border-radius: var(--spacing-control-radius);
+  background: var(--colors-map-overlay-background);
+  color: var(--colors-primary-text);
+  box-shadow: 0 2px 8px #0003;
+  font-size: var(--type-small-text);
+  pointer-events: auto;
+}}
+#maplegend {{
+  bottom: auto;
+  left: auto;
+  z-index: auto;
+  position: relative;
+  width: min(var(--map-legend-width), 100%);
+}}
+#geographiclegend {{
+  width: min(var(--map-legend-width), 100%);
+}}
+#geographiclegend[hidden] {{
+  display: none;
+}}
+.boundary-legend-entry {{
+  display: grid;
+  grid-template-columns: 2.1rem minmax(0, 1fr);
+  align-items: center;
+  gap: 0.25rem 0.45rem;
+  min-height: 1.35rem;
+}}
+.boundary-legend-entry + .boundary-legend-entry {{
+  margin-top: 0.2rem;
+}}
+.boundary-legend-entry svg {{
+  width: 2.1rem;
+  height: 0.75rem;
+}}
+.boundary-qualification {{
+  grid-column: 2;
+  min-width: 0;
+  color: var(--colors-secondary-text);
+}}
+.boundary-qualification summary {{
+  cursor: pointer;
+  font-size: var(--type-small-text);
+}}
+.boundary-qualification p {{
+  margin: 0.2rem 0 0;
+  overflow-wrap: anywhere;
 }}
 #maplegend {{
   width: var(--map-legend-width);
@@ -640,7 +780,13 @@ th {{
   padding: 0.35rem 0.55rem;
 }}
 .map-appearance fieldset label {{
+  display: flex;
+  gap: 0.4rem;
+  align-items: baseline;
   white-space: normal;
+}}
+.map-appearance fieldset input {{
+  flex: 0 0 auto;
 }}
 .map-opacity-control {{
   display: grid;
@@ -1131,8 +1277,7 @@ def resolve_viewer_presentation(
             raise ValueError("manifest.viewer_presentation must be an object")
         if existing.get("design_token_schema_version") != DESIGN_TOKEN_SCHEMA_VERSION:
             raise ValueError("manifest has an unsupported design-token schema version")
-        tokens = existing.get("design_tokens")
-        validate_design_tokens(tokens)
+        tokens = normalize_design_tokens(existing.get("design_tokens"))
         digest = existing.get("design_tokens_sha256")
         if not isinstance(digest, str) or not _SHA256.fullmatch(digest):
             raise ValueError("manifest.viewer_presentation has an invalid token SHA-256")

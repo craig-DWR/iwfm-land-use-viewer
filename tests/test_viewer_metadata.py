@@ -37,10 +37,44 @@ class DatasetMetadataTests(unittest.TestCase):
 
     def test_loads_valid_declaration_from_utf8_json(self):
         self.declaration["status_note"] = "Owner declaration; not independently verified."
+        self.declaration["figure_note"] = "See the CSV for detailed provenance."
+        self.declaration["geographic_qualification"] = {
+            "about": "Model-element approximation; not an official boundary.",
+            "legend": "Model-element representation of the official boundary.",
+            "figure": "Associated acreage may differ from official values.",
+        }
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "dataset.json"
             path.write_text(json.dumps(self.declaration), encoding="utf-8")
             self.assertEqual(load_dataset_configuration(path), self.declaration)
+
+    def test_geographic_qualification_is_optional_and_validated(self):
+        baseline = validate_dataset_configuration(self.declaration)
+        self.assertNotIn("geographic_qualification", baseline)
+        invalid = (
+            None,
+            {},
+            {"about": "About only"},
+            {"about": "About", "legend": "Legend", "unexpected": "value"},
+            {"about": " ", "legend": "Legend"},
+            {"about": "About", "legend": "Legend", "figure": ""},
+        )
+        for qualification in invalid:
+            with self.subTest(qualification=qualification):
+                declaration = {
+                    **self.declaration,
+                    "geographic_qualification": qualification,
+                }
+                with self.assertRaises(ValueError):
+                    validate_dataset_configuration(declaration)
+
+    def test_figure_note_is_optional_and_rejects_invalid_values(self):
+        self.assertNotIn("figure_note", validate_dataset_configuration(self.declaration))
+        for value in ("", " " * 3, "x" * 501, None):
+            with self.subTest(value=value):
+                declaration = {**self.declaration, "figure_note": value}
+                with self.assertRaisesRegex(ValueError, "figure_note"):
+                    validate_dataset_configuration(declaration)
 
     def test_loader_rejects_duplicate_keys(self):
         with tempfile.TemporaryDirectory() as directory:

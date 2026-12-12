@@ -39,6 +39,9 @@ class ViewerRendererTests(unittest.TestCase):
             self.assertNotIn("@@IMAGERY_", html)
             self.assertIn("function chartRows(", html)
             self.assertIn("function exportFilename(", html)
+            self.assertIn("Model element edges", html)
+            self.assertIn('id="geographiclegend"', html)
+            self.assertIn("map-domain-boundary", html)
 
     def test_l43_interactions_are_embedded_before_viewer_startup(self):
         for imagery in ["current", "historical-naip"]:
@@ -63,7 +66,7 @@ class ViewerRendererTests(unittest.TestCase):
             ):
                 self.assertEqual(html.count(f'id="{element_id}"'), 1)
             self.assertIn('<button id="zoomselection" type="button">', html)
-            self.assertIn('aria-label="Zoom window"', html)
+            self.assertIn('aria-label="Zoom to window"', html)
             self.assertNotIn('document.createElement("section")', html)
             self.assertNotIn("function drawWithBoundaryLayers", html)
             self.assertEqual(

@@ -12,12 +12,12 @@ _DATASET_FIELDS = {
 }
 
 
-def validate_dataset_configuration(value: object) -> dict[str, str | int]:
+def validate_dataset_configuration(value: object) -> dict[str, object]:
     """Validate a version-1 dataset declaration without treating it as verified."""
     if not isinstance(value, dict):
         raise ValueError("dataset configuration must be a JSON object")
     required = {"version", "model", "dataset_id", "version_label", "status"}
-    optional = {"status_note"}
+    optional = {"status_note", "figure_note", "geographic_qualification"}
     missing = required - set(value)
     unknown = set(value) - required - optional
     if missing or unknown:
@@ -28,7 +28,7 @@ def validate_dataset_configuration(value: object) -> dict[str, str | int]:
     if type(value["version"]) is not int or value["version"] != DATASET_SCHEMA_VERSION:
         raise ValueError(f"dataset version must be {DATASET_SCHEMA_VERSION}")
 
-    declaration: dict[str, str | int] = {"version": DATASET_SCHEMA_VERSION}
+    declaration: dict[str, object] = {"version": DATASET_SCHEMA_VERSION}
     for field, maximum_length in _DATASET_FIELDS.items():
         declaration[field] = _validate_text(value[field], field, maximum_length)
     status = value["status"]
@@ -38,10 +38,35 @@ def validate_dataset_configuration(value: object) -> dict[str, str | int]:
     declaration["status"] = status
     if "status_note" in value:
         declaration["status_note"] = _validate_text(value["status_note"], "status_note", 500)
+    if "figure_note" in value:
+        declaration["figure_note"] = _validate_text(value["figure_note"], "figure_note", 500)
+    if "geographic_qualification" in value:
+        qualification = value["geographic_qualification"]
+        if not isinstance(qualification, dict):
+            raise ValueError("dataset geographic_qualification must be an object")
+        required_qualification = {"about", "legend"}
+        optional_qualification = {"figure"}
+        missing_qualification = required_qualification - set(qualification)
+        unknown_qualification = set(qualification) - required_qualification - optional_qualification
+        if missing_qualification or unknown_qualification:
+            raise ValueError(
+                "dataset geographic_qualification has missing fields "
+                f"{sorted(missing_qualification)} or unsupported fields "
+                f"{sorted(unknown_qualification)}"
+            )
+        declaration["geographic_qualification"] = {
+            field: _validate_text(
+                qualification[field],
+                f"geographic_qualification.{field}",
+                2000 if field == "about" else 500,
+            )
+            for field in ("about", "legend", "figure")
+            if field in qualification
+        }
     return declaration
 
 
-def load_dataset_configuration(path: Path) -> dict[str, str | int]:
+def load_dataset_configuration(path: Path) -> dict[str, object]:
     """Read and validate a version-1 dataset declaration from JSON."""
     try:
         value = json.loads(

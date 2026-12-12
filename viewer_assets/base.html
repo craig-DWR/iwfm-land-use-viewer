@@ -124,6 +124,8 @@ const CSV_COLUMNS=[
   'subregion_ids','zone_ids','zone_names',
   'selected_area_acres','source_interval_details_json','model_name','dataset_id',
   'declared_dataset_version','declared_dataset_status','dataset_status_note',
+  'geographic_qualification_about','geographic_qualification_legend',
+  'geographic_qualification_figure',
   'dataset_declaration_schema_version','viewer_chart_start_inclusive',
   'viewer_chart_end_exclusive','common_map_coverage_end_exclusive',
   'map_display_year_start','map_display_year_end','exported_period_start_inclusive',
@@ -139,6 +141,8 @@ const CSV_TEXT_COLUMNS=new Set([
   'selection_identity',
   'zone_names','source_interval_details_json','model_name','dataset_id',
   'declared_dataset_version','declared_dataset_status','dataset_status_note',
+  'geographic_qualification_about','geographic_qualification_legend',
+  'geographic_qualification_figure',
   'dataset_declaration_schema_version','viewer_chart_start_inclusive','viewer_chart_end_exclusive',
   'common_map_coverage_end_exclusive','export_scope',
   'project_configuration_schema_version','model_presentation_schema_version',
@@ -158,6 +162,8 @@ const ELEMENT_CSV_COLUMNS=[
   'zone_assignment_status','element_area_acres','selection_type','selection_name',
   'selected_element_count','selected_area_acres','model_name','dataset_id',
   'declared_dataset_version','declared_dataset_status','dataset_status_note',
+  'geographic_qualification_about','geographic_qualification_legend',
+  'geographic_qualification_figure',
   'dataset_declaration_schema_version','export_content',
   'project_configuration_schema_version','model_presentation_schema_version',
   'input_reader_name','input_reader_version','viewer_software_name',
@@ -168,6 +174,8 @@ const ELEMENT_CSV_TEXT_COLUMNS=new Set([
   'selection_identity','zone_type','zone_name','zone_assignment_status','selection_type',
   'selection_name','model_name','dataset_id','declared_dataset_version',
   'declared_dataset_status','dataset_status_note','dataset_declaration_schema_version',
+  'geographic_qualification_about','geographic_qualification_legend',
+  'geographic_qualification_figure',
   'export_content','project_configuration_schema_version','model_presentation_schema_version',
   'input_reader_name','input_reader_version','viewer_software_name',
   'viewer_software_version','viewer_build_revision','viewer_export_revision',
@@ -233,6 +241,7 @@ function csvSourceIntervals(data,group,intervalStart,intervalEnd){
 // Dataset and software identity shared by the analytical and Element IDs CSVs.
 function csvDatasetMetadata(exportedAt){
   const dataset=manifest.dataset||{};
+  const qualification=dataset.geographic_qualification||{};
   const presentation=manifest.viewer_presentation||{};
   const reader=manifest.input_reader||{};
   const modelConfiguration=manifest.model_configuration||{};
@@ -244,6 +253,9 @@ function csvDatasetMetadata(exportedAt){
     declared_dataset_version:csvMetadataValue(dataset.version_label),
     declared_dataset_status:csvMetadataValue(dataset.status),
     dataset_status_note:csvMetadataValue(dataset.status_note),
+    geographic_qualification_about:csvMetadataValue(qualification.about),
+    geographic_qualification_legend:csvMetadataValue(qualification.legend),
+    geographic_qualification_figure:csvMetadataValue(qualification.figure),
     dataset_declaration_schema_version:csvMetadataValue(
       dataset.version),
     project_configuration_schema_version:csvMetadataValue(
@@ -392,6 +404,25 @@ function filenamePart(value,fallback,maxLength=48){
     .slice(0,maxLength).replace(/-+$/g,'').toLowerCase();
   return safe||fallback;
 }
+function filenameModelPart(value,fallback,maxLength=48){
+  const normalized=String(value??'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'');
+  const safe=normalized.replace(/[^A-Za-z0-9]+/g,'-').replace(/^-+|-+$/g,'')
+    .slice(0,maxLength).replace(/-+$/g,'');
+  return (safe||fallback).replace(/\bc2vsimfg\b/ig,'C2VSimFG');
+}
+function filenamePrefix(value,modelName,datasetName){
+  const prefix=filenamePart(value,'',32);
+  if(!prefix)return '';
+  const normalized=prefix.toLowerCase();
+  const model=filenameModelPart(modelName,'',32).toLowerCase();
+  const dataset=filenamePart(datasetName,'',40).toLowerCase();
+  const modelPrefix=`${model}-`;
+  const core=normalized.endsWith('-landuse')
+    ?normalized.slice(0,-'-landuse'.length):normalized;
+  const version=core.startsWith(modelPrefix)?core.slice(modelPrefix.length):'';
+  if(version&&dataset.startsWith(`${modelPrefix}${version}-`))return '';
+  return prefix.replace(/\bc2vsimfg\b/ig,'C2VSimFG');
+}
 function zoneFilenameDescription(id){
   const term=zoneConfiguration().singular||'';
   const words=term.trim().split(/\s+/).filter(Boolean).map(regexLiteral);
@@ -414,36 +445,32 @@ function selectionFilenamePart(info){
   }
   return filenamePart(`${exportSelectionType(info.type)}-${id}`,'selection',72);
 }
-const FILENAME_VIEWER_TOKENS=new Set(['landuse','land','use','iwfm','lu']);
-// A configured prefix is omitted when the canonical model, dataset and
-// "landuse" fields already state everything it says (for example the legacy
-// C2VSimFG_v1_5_landuse prefix). Other configured prefixes are retained.
-function configuredFilenamePrefix(modelToken,datasetToken){
-  const prefix=filenamePart(manifest.model_configuration?.export_filename_prefix,'',32);
-  if(!prefix)return '';
-  const modelTokens=modelToken.split('-');
-  const known=new Set([...modelTokens,...datasetToken.split('-'),...FILENAME_VIEWER_TOKENS]);
-  const tokens=prefix.split('-');
-  const redundant=tokens.every(token=>known.has(token))&&
-    tokens.some(token=>modelTokens.includes(token)||token==='landuse');
-  return redundant?'':prefix;
+function filenamePeriod(rows){
+  if(!Array.isArray(rows)||rows.length<2)throw Error('A filename period requires an interval range');
+  const start=rows[0].date,endExclusive=rows.at(-1).date;
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(start)||!/^\d{4}-\d{2}-\d{2}$/.test(endExclusive)||
+      start>=endExclusive)throw Error('Export rows have an invalid half-open period');
+  const lastIncluded=previousDay(endExclusive);
+  const monthAligned=start.slice(8)==='01'&&endExclusive.slice(8)==='01';
+  return `${monthAligned?start.slice(0,7):start}-to-${monthAligned?lastIncluded.slice(0,7):lastIncluded}`;
 }
 function exportFilename(info,content,extension,rows=null){
   const dataset=manifest.dataset||{};
   const model=manifest.model_configuration?.model_title;
   const modelName=dataset.model||model||'model-not-recorded';
   const datasetName=dataset.dataset_id||dataset.version_label||'dataset-not-recorded';
-  const modelToken=filenamePart(modelName,'model-not-recorded',32);
+  const modelToken=filenameModelPart(modelName,'model-not-recorded',32);
   const datasetToken=filenamePart(datasetName,'dataset-not-recorded',40);
-  const configuredPrefix=configuredFilenamePrefix(modelToken,datasetToken);
+  const prefix=filenamePrefix(
+    manifest.model_configuration?.export_filename_prefix,modelName,datasetName);
   const parts=[
-    ...(configuredPrefix?[configuredPrefix]:[]),
+    ...(prefix?[prefix]:[]),
     modelToken,
     datasetToken,
     'landuse',
     selectionFilenamePart(info),
     filenamePart(content,'export'),
-    ...(rows?[`${rows[0].date}-to-${rows.at(-1).date}`]:[])
+    ...(rows?[filenamePeriod(rows)]:[])
   ];
   return `${parts.join('_')}.${extension}`;
 }
@@ -718,17 +745,30 @@ function chartFigureMetadata(info,state){
   const regions=(info.type==='element'||info.type==='elements')&&info.regions.length
     ?` · Subregion${info.regions.length===1?'':'s'} ${info.regions.join(', ')}`:'';
   const coverageNote=plottedCoverageNote(state);
+  const hasPlottedGaps=state.rows.slice(0,-1).some(row=>
+    state.groupsNow.some(group=>{
+      const value=chartValue(row,group);
+      return value===null||value===undefined;
+    })
+  );
   const status=dataset.status||CSV_UNAVAILABLE;
-  const note=dataset.status_note||'Dataset limitations are not recorded.';
+  const geography=dataset.geographic_qualification||{};
+  const geographyNote=info.type==='subbasin'
+    ?geography.figure||geography.legend||geography.about:'';
   return {
     title:`Land use history — ${figureGeographicTitle(info)}`,
     subtitle:`${modelName} · ${version} · ${figurePeriodText(state.rows[0].date,state.rows.at(-1).date)}`,
-    context:[`Selected area: ${area} acres${regions}`,...(coverageNote?[coverageNote]:[])],
+    context:[`Selected area: ${area} acres${regions}`],
     footer:[
-      'Specified land use inputs, not simulated results. Gaps mark unavailable input coverage, '
-        +'which is distinct from a covered zero.',
-      `Dataset status: ${status}. ${note}`,
-      `Exported ${new Date().toISOString().slice(0,10)} UTC.`
+      'Specified land use inputs, not simulated results.',
+      ...(hasPlottedGaps
+        ?['Gaps in the plotted series indicate unavailable input coverage; a covered zero is distinct.']
+        :[]),
+      ...(coverageNote?[coverageNote]:[]),
+      `Dataset status: ${status}.`,
+      ...(dataset.figure_note?[dataset.figure_note]:[]),
+      ...(geographyNote?[geographyNote]:[]),
+      `Exported ${new Date().toISOString().slice(0,10)} UTC. See CSV for detailed provenance.`
     ]
   };
 }

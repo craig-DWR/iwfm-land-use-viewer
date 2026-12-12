@@ -101,6 +101,14 @@
       );
       setText("about-status", dataset.status);
       setText("about-status-note", dataset.status_note);
+      const qualification = dataset.geographic_qualification;
+      const geographicSection = document.getElementById("about-geographic-qualification");
+      const geographicText = document.getElementById("about-geographic-text");
+      if (!geographicSection || !geographicText) {
+        throw new Error("The shared viewer template is missing geographic interpretation details");
+      }
+      geographicText.textContent = qualification?.about || "";
+      geographicSection.hidden = !qualification?.about;
       setText(
         "about-project-schema",
         manifest.project_schema_version === undefined
@@ -195,6 +203,16 @@
     panel.hidden = expanded;
     if (!expanded) await loadAboutDetails();
   });
+
+  document.addEventListener(
+    "pointerdown",
+    (event) => {
+      if (panel.hidden || panel.contains(event.target) || toggle.contains(event.target)) return;
+      panel.hidden = true;
+      toggle.setAttribute("aria-expanded", "false");
+    },
+    true,
+  );
 
   document.addEventListener("DOMContentLoaded", () => loadAboutDetails(), { once: true });
 

@@ -697,14 +697,21 @@ class SnapshotDeploymentTests(unittest.TestCase):
 
     def test_export_provenance_identifies_each_design_token_origin(self):
         defaults = json.loads(DEFAULT_DESIGN_TOKENS_PATH.read_text(encoding="utf-8"))
-        inherited_tokens = json.loads(json.dumps(defaults))
-        inherited_tokens["colors"]["header_background"] = "#102030"
+        effective_tokens = json.loads(json.dumps(defaults))
+        effective_tokens["colors"]["header_background"] = "#102030"
+        legacy_tokens = json.loads(json.dumps(effective_tokens))
+        del legacy_tokens["colors"]["map_domain_boundary"]
+        del legacy_tokens["map"]["domain_boundary_width_px"]
+        del legacy_tokens["map"]["domain_boundary_halo_width_px"]
         original_token_file = self.directory / "original-custom-tokens.json"
-        original_token_file.write_text(json.dumps(inherited_tokens), encoding="utf-8")
-        _, inherited_presentation = resolve_viewer_presentation({}, original_token_file)
+        original_token_file.write_text(json.dumps(legacy_tokens), encoding="utf-8")
+        inherited_tokens, inherited_presentation = resolve_viewer_presentation(
+            {}, original_token_file
+        )
+        inherited_presentation["design_tokens"] = legacy_tokens
         inherited_token_sha256 = hashlib.sha256(original_token_file.read_bytes()).hexdigest()
         token_override = self.directory / "explicit-custom-tokens.json"
-        token_override.write_text(json.dumps(inherited_tokens), encoding="utf-8")
+        token_override.write_text(json.dumps(effective_tokens), encoding="utf-8")
         override_sha256 = hashlib.sha256(token_override.read_bytes()).hexdigest()
         snapshot_manifest_path = self.snapshot / "manifest.json"
         original_manifest = json.loads(snapshot_manifest_path.read_text(encoding="utf-8"))
@@ -712,7 +719,7 @@ class SnapshotDeploymentTests(unittest.TestCase):
 
         cases = (
             ("repository_default", None, None, defaults, default_sha256),
-            ("explicit_override", token_override, None, inherited_tokens, override_sha256),
+            ("explicit_override", token_override, None, effective_tokens, override_sha256),
             (
                 "snapshot_manifest",
                 None,
@@ -781,7 +788,13 @@ class SnapshotDeploymentTests(unittest.TestCase):
                             html,
                         )
                         if presentation is not None:
-                            self.assertEqual(exported_manifest["viewer_presentation"], presentation)
+                            expected_presentation = {
+                                **presentation,
+                                "design_tokens": expected_tokens,
+                            }
+                            self.assertEqual(
+                                exported_manifest["viewer_presentation"], expected_presentation
+                            )
                         else:
                             self.assertEqual(
                                 exported_manifest["viewer_presentation"]["source"],

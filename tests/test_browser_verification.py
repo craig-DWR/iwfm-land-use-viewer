@@ -96,6 +96,16 @@ _BROWSER_PROBE = r"""
       manifest.labels['nonponded:GR']==='Shared'&&
       manifest.labels['nonponded:AL']==='date');
     const declaredModel='Fixture <img src=x onerror=window.__xss=true> & "declared"';
+    const declaredVersion=
+      'Synthetic regression reference for desktop and narrow browser interaction checks';
+    const aboutButton=$('about-toggle');
+    const aboutBounds=aboutButton.getBoundingClientRect();
+    const aboutHit=document.elementFromPoint(
+      aboutBounds.x+aboutBounds.width/2,aboutBounds.y+aboutBounds.height/2
+    );
+    check('About control center is an unobstructed pointer target',
+      aboutHit===aboutButton&&aboutBounds.width>0&&aboutBounds.height>0,
+      `${aboutHit?.id}/${aboutBounds.width}x${aboutBounds.height}`);
     $('about-toggle').click();
     await waitFor(()=>!$('about-panel').hidden&&
       $('about-model').textContent===declaredModel,'dataset About details');
@@ -104,7 +114,8 @@ _BROWSER_PROBE = r"""
       $('about-model').textContent===declaredModel&&
       $('about-model').querySelector('img')===null&&
       $('viewer-title').textContent===declaredModel+' land use inputs'&&
-      $('dataset-summary').textContent==='synthetic'&&
+      $('dataset-summary').textContent===declaredVersion&&
+      $('about-version-label').textContent===declaredVersion&&
       $('status').textContent==='Display years 2019–2019'&&
       $('dataset-status').textContent==='development'&&
       !($('viewer-title').textContent+$('dataset-line').textContent).includes('browser-fixture')&&
@@ -113,6 +124,9 @@ _BROWSER_PROBE = r"""
       $('about-source-coverage').childElementCount===Object.keys(manifest.dates).length&&
       $('about-map-coverage').textContent==='2019–2019'&&
       $('about-dataset-schema').textContent==='Version 1'&&
+      !$('about-geographic-qualification').hidden&&
+      $('about-geographic-text').textContent===manifest.dataset.geographic_qualification.about&&
+      !$('about-geographic-text').querySelector('img')&&
       $('about-project-schema').textContent==='Version 2'&&
       $('about-interface').textContent==='Version 1.0'&&
       $('about-token-schema').textContent==='Version 1'&&
@@ -138,8 +152,38 @@ _BROWSER_PROBE = r"""
     check('About panel closes with Escape and returns keyboard focus',
       $('about-panel').hidden&&document.activeElement===$('about-toggle'),
       `${$('about-panel').hidden}/${document.activeElement?.id}`);
+    $('about-toggle').click();
+    let outsidePointerReachedTarget=false;
+    $('mode').addEventListener('pointerdown',event=>{
+      outsidePointerReachedTarget=true;
+      window.__outsidePointerDefaultPrevented=event.defaultPrevented;
+    },{once:true});
+    $('mode').dispatchEvent(new PointerEvent('pointerdown',{
+      bubbles:true,cancelable:true,pointerType:'mouse'
+    }));
+    check('About dismisses outside its panel without consuming the intended pointer event',
+      $('about-panel').hidden&&$('about-toggle').getAttribute('aria-expanded')==='false'&&
+      outsidePointerReachedTarget&&!window.__outsidePointerDefaultPrevented,
+      `${$('about-panel').hidden}/${outsidePointerReachedTarget}/`+
+        `${window.__outsidePointerDefaultPrevented}`);
     await waitFor(()=>$('maplegend')?.textContent.includes('acres'),
       'map legend initialization');
+    const geographicLegend=$('geographiclegend');
+    const initialBoundaryIds=[...geographicLegend.querySelectorAll('[data-boundary-id]')]
+      .map(entry=>entry.dataset.boundaryId);
+    const domainEntry=geographicLegend.querySelector('[data-boundary-id="domain"]');
+    const domainLines=domainEntry?.querySelectorAll('svg line');
+    check('geographic legend reflects displayed boundaries and preserves thematic legend',
+      !geographicLegend.hidden&&initialBoundaryIds.includes('domain')&&
+      !initialBoundaryIds.includes('zones')&&
+      $('maplegend').textContent.includes(groupLabel)&&
+      domainLines?.[0].getAttribute('stroke')===tokenColor('map-overlay-background')&&
+      domainLines?.[0].getAttribute('stroke-width')==='5'&&
+      domainLines?.[1].getAttribute('stroke')===tokenColor('map-domain-boundary')&&
+      domainLines?.[1].getAttribute('stroke-width')==='3.5'&&
+      domainEntry.querySelector('svg').getAttribute('aria-hidden')==='true',
+      JSON.stringify({initialBoundaryIds,domainStyles:Array.from(domainLines||[])
+        .map(line=>[line.getAttribute('stroke'),line.getAttribute('stroke-width')])}));
     check('configured generic model initializes without rice categories',
       $('metric').value==='group:ag'&&
       !Object.values(manifest.codes).flat().some(code=>/^RI_|rice/i.test(code))&&
@@ -162,16 +206,88 @@ _BROWSER_PROBE = r"""
       JSON.stringify({collapsedWidth:collapsedAppearanceWidth,
         width:mapAppearanceBounds.width,
         opacityWidth:opacityBounds.width,open:mapAppearance.open}));
-    check('geographic navigation is in the primary panel',
+    const appearanceSummary=mapAppearance.querySelector('summary');
+    mapAppearance.open=true;
+    $('opacity').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));
+    check('map appearance remains open while its controls are used',
+      mapAppearance.open,mapAppearance.open);
+    document.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));
+    check('outside pointer dismisses map appearance',
+      !mapAppearance.open,!mapAppearance.open);
+    mapAppearance.open=true;
+    document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+    check('Escape dismisses map appearance and returns focus to its summary',
+      !mapAppearance.open&&document.activeElement===appearanceSummary,
+      `${mapAppearance.open}/${document.activeElement?.textContent}`);
+    check('geographic navigation is an accessible primary-panel combobox',
       $('goto').closest('.geographic-navigation')!==null&&
+      $('goto').getAttribute('role')==='combobox'&&
+      $('goto').getAttribute('aria-controls')==='gotooptions'&&
+      $('gotooptions').getAttribute('role')==='listbox'&&
       $('gotooptions').children.length===2&&
       $('map').tabIndex===0,
       `${$('gotooptions').children.length}/${$('map').tabIndex}`);
+    check('zoom window has a distinct magnifier and dashed-box icon',
+      $('boxzoom').getAttribute('aria-label')==='Zoom to window'&&
+      $('boxzoom').title==='Zoom to window — drag a rectangle on the map'&&
+      $('boxzoom').querySelector('svg rect[stroke-dasharray]')!==null&&
+      $('boxzoom').querySelector('svg circle')!==null&&
+      $('boxselect').querySelector('svg path')!==null,
+      `${$('boxzoom').title}/${$('boxzoom').querySelector('svg')?.outerHTML}`);
     const pixel=(canvas,x,y)=>[...canvas.getContext('2d').getImageData(x,y,1,1).data]
       .slice(0,3).join(',');
     const canvas=$('map');
     check('map canvas is rendered',canvas.width>0&&canvas.height>0,
       `${canvas.width}x${canvas.height}`);
+    const mapContext=canvas.getContext('2d');
+    const originalCanvasMethods={
+      beginPath:mapContext.beginPath,
+      lineTo:mapContext.lineTo,
+      stroke:mapContext.stroke
+    };
+    const selectedStrokeSegments=[];
+    let currentPathSegments=0;
+    mapContext.beginPath=function(){
+      currentPathSegments=0;
+      return originalCanvasMethods.beginPath.call(this);
+    };
+    mapContext.lineTo=function(...args){
+      currentPathSegments++;
+      return originalCanvasMethods.lineTo.apply(this,args);
+    };
+    mapContext.stroke=function(...args){
+      if(String(this.strokeStyle).toLowerCase()===
+          tokenColor('map-selection').toLowerCase()){
+        selectedStrokeSegments.push(currentPathSegments);
+      }
+      return originalCanvasMethods.stroke.apply(this,args);
+    };
+    const originalSelectedIds=selectedIds;
+    selectedIds=new Set(geometry.map(element=>element.id));
+    window.drawL43Boundaries();
+    const uniqueSelectedEdges=new Set();
+    let selectedElementEdgeCount=0;
+    for(const element of geometry){
+      if(!selectedIds.has(element.id))continue;
+      selectedElementEdgeCount+=element.xy.length;
+      for(let index=0;index<element.xy.length;index++){
+        const start=element.xy[index],end=element.xy[(index+1)%element.xy.length];
+        const a=`${start[0].toFixed(3)},${start[1].toFixed(3)}`;
+        const b=`${end[0].toFixed(3)},${end[1].toFixed(3)}`;
+        uniqueSelectedEdges.add(a<b?`${a}|${b}`:`${b}|${a}`);
+      }
+    }
+    selectedIds=originalSelectedIds;
+    mapContext.beginPath=originalCanvasMethods.beginPath;
+    mapContext.lineTo=originalCanvasMethods.lineTo;
+    mapContext.stroke=originalCanvasMethods.stroke;
+    draw();
+    check('selected element edges are stroked once, including shared internal edges',
+      selectedElementEdgeCount>uniqueSelectedEdges.size&&
+      selectedStrokeSegments.length===1&&
+      selectedStrokeSegments[0]===uniqueSelectedEdges.size,
+      JSON.stringify({selectedElementEdgeCount,uniqueEdgeCount:uniqueSelectedEdges.size,
+        selectedStrokeSegments}));
     const imageryControl=$('imageryyear');
     if(imagery==='historical-naip'){
       const selectedYear=$('year').value;
@@ -191,6 +307,26 @@ _BROWSER_PROBE = r"""
     await waitFor(()=>pixel($('map'),1,1)==='42,59,76','map background token');
     check('shared token override controls the rendered map canvas background',
       pixel($('map'),1,1)==='42,59,76',pixel($('map'),1,1));
+    const domainPixelsBeforeTokenChange=new Uint8Array($('map').getContext('2d')
+      .getImageData(0,0,$('map').width,$('map').height).data);
+    document.documentElement.style.setProperty('--colors-map-domain-boundary','#112233');
+    document.documentElement.style.setProperty('--map-domain-boundary-width','4.5px');
+    draw();
+    const domainPixelsAfterTokenChange=new Uint8Array($('map').getContext('2d')
+      .getImageData(0,0,$('map').width,$('map').height).data);
+    const changedDomainEntry=$('geographiclegend')
+      .querySelector('[data-boundary-id="domain"]');
+    const changedDomainLines=changedDomainEntry?.querySelectorAll('svg line');
+    check('token-only domain style changes reach map rendering and legend swatch',
+      domainPixelsBeforeTokenChange.some((value,index)=>
+        value!==domainPixelsAfterTokenChange[index])&&
+      changedDomainLines?.[1].getAttribute('stroke')==='#112233'&&
+      changedDomainLines?.[1].getAttribute('stroke-width')==='4.5',
+      JSON.stringify({color:changedDomainLines?.[1].getAttribute('stroke'),
+        width:changedDomainLines?.[1].getAttribute('stroke-width')}));
+    document.documentElement.style.removeProperty('--colors-map-domain-boundary');
+    document.documentElement.style.removeProperty('--map-domain-boundary-width');
+    draw();
     const mapPixels=Array.from($('map').getContext('2d')
       .getImageData(0,0,$('map').width,$('map').height).data);
     $('domainboundary').checked=false;
@@ -263,17 +399,35 @@ _BROWSER_PROBE = r"""
       Math.max(...selectedCoordinates.map(point=>point[0])),
       Math.max(...selectedCoordinates.map(point=>point[1]))
     ];
-    const selectedFitScale=Math.min(($('map').clientWidth-60)/
-      (selectedBounds[2]-selectedBounds[0]),
-      ($('map').clientHeight-60)/(selectedBounds[3]-selectedBounds[1]));
+    const previousScale=view.scale;
     $('zoomselection').click();
-    check('selected-geography zoom centers the selected feature',
-      Math.abs(view.scale-selectedFitScale)<1e-12&&
-      Math.abs(view.x-($('map').clientWidth/2-
-        (selectedBounds[0]+selectedBounds[2])*selectedFitScale/2))<1e-9&&
-      Math.abs(view.y-($('map').clientHeight/2+
-        (selectedBounds[1]+selectedBounds[3])*selectedFitScale/2))<1e-9,
-      `${selectedFitScale}/${view.scale}`);
+    const selectedScreen=selectedCoordinates.map(screen);
+    const selectedScreenBounds={
+      left:Math.min(...selectedScreen.map(point=>point[0])),
+      right:Math.max(...selectedScreen.map(point=>point[0])),
+      top:Math.min(...selectedScreen.map(point=>point[1])),
+      bottom:Math.max(...selectedScreen.map(point=>point[1]))
+    };
+    const selectedMapRect=$('map').getBoundingClientRect();
+    const selectedOverlays=[
+      $('mapcontrols'),$('toolhint'),$('maplegendstack'),$('mapappearance'),
+      $('attribution')
+    ].filter(element=>element&&!element.hidden&&element.getClientRects().length);
+    const selectedOverlayCollisions=selectedOverlays.filter(element=>{
+      const rect=element.getBoundingClientRect();
+      return selectedScreenBounds.left<rect.right-selectedMapRect.left&&
+        selectedScreenBounds.right>rect.left-selectedMapRect.left&&
+        selectedScreenBounds.top<rect.bottom-selectedMapRect.top&&
+        selectedScreenBounds.bottom>rect.top-selectedMapRect.top;
+    }).map(element=>element.id);
+    check('selected-geography zoom fits the feature clear of visible map overlays',
+      Math.abs(view.scale-previousScale)>1e-12&&selectedScreenBounds.left>=0&&
+      selectedScreenBounds.top>=0&&
+      selectedScreenBounds.right<=$('map').clientWidth&&
+      selectedScreenBounds.bottom<=$('map').clientHeight&&
+      selectedOverlayCollisions.length===0,
+      JSON.stringify({viewScale:view.scale,previousScale,selectedScreenBounds,
+        selectedOverlayCollisions}));
     $('resetzoom').click();
     $('goto').value='Element 2';
     $('go').click();
@@ -356,12 +510,23 @@ _BROWSER_PROBE = r"""
     const originalRegion=neighboringElement.region;
     neighboringElement.region=2;
     initGeometry();
+    const regionEntry=$('geographiclegend')
+      .querySelector('[data-boundary-id="subregions"]');
+    const regionLines=regionEntry?.querySelectorAll('svg line');
+    check('subregion legend sample uses the rendered configured line style',
+      !!regionEntry&&regionLines?.[1].getAttribute('stroke')===tokenColor('map-boundary')&&
+      regionLines?.[1].getAttribute('stroke-dasharray')===
+        tokenDashPattern('map-subregion-boundary-dash').join(' '),
+      JSON.stringify({label:regionEntry?.textContent,
+        dash:regionLines?.[1].getAttribute('stroke-dasharray')}));
     const canvasPixels=()=>canvas.getContext('2d')
       .getImageData(0,0,canvas.width,canvas.height).data;
     const regionPixels=canvasPixels();
     $('boundaries').click();
     check('the activated subregion overlay is painted and can be turned off',
-      canvasPixels().some((value,index)=>value!==regionPixels[index]),boundaryStates());
+      canvasPixels().some((value,index)=>value!==regionPixels[index])&&
+        !$('geographiclegend').querySelector('[data-boundary-id="subregions"]'),
+      boundaryStates());
     neighboringElement.region=originalRegion;
     initGeometry();
     $('goto').value='Subregion 1';
@@ -374,10 +539,36 @@ _BROWSER_PROBE = r"""
     check('entering the configured zone mode activates only its overlay',
       boundaryStates()==='0,0,1'&&$('element').textContent==='Select by test zone',
       `${boundaryStates()}/${$('element').textContent}`);
+    const zoneEntry=$('geographiclegend')
+      .querySelector('[data-boundary-id="zones"]');
+    const zoneLines=zoneEntry?.querySelectorAll('svg line');
+    check('configured zone legend uses generic terminology and renderer styles',
+      !!zoneEntry&&zoneEntry.textContent.includes('Test zone boundaries')&&
+      zoneLines?.[1].getAttribute('stroke')===tokenColor('map-subbasin')&&
+      zoneLines?.[1].getAttribute('stroke-width')===
+        String(tokenNumber('map-subbasin-boundary-width')),
+      JSON.stringify({label:zoneEntry?.textContent,
+        style:[zoneLines?.[1].getAttribute('stroke'),
+          zoneLines?.[1].getAttribute('stroke-width')]}));
+    const qualification=zoneEntry.querySelector('.boundary-qualification');
+    const qualificationSummary=qualification.querySelector('summary');
+    qualification.open=true;
+    qualificationSummary.focus();
+    draw();
+    const redrawnQualification=$('geographiclegend')
+      .querySelector('.boundary-qualification');
+    check('unchanged geographic legend preserves nodes, disclosure, and focus',
+      redrawnQualification===qualification&&
+      redrawnQualification.querySelector('summary')===qualificationSummary&&
+      redrawnQualification.open&&document.activeElement===qualificationSummary,
+      `${redrawnQualification===qualification}/${redrawnQualification?.open}/`+
+        `${document.activeElement?.textContent}`);
     const zonePixels=canvasPixels();
     $('subbasinboundaries').click();
     check('the activated zone overlay is painted and can be turned off',
-      canvasPixels().some((value,index)=>value!==zonePixels[index]),boundaryStates());
+      canvasPixels().some((value,index)=>value!==zonePixels[index])&&
+        !$('geographiclegend').querySelector('[data-boundary-id="zones"]'),
+      boundaryStates());
     await chooseMode('subbasin');
     const zoneMapValues=mapValues;
     $('year').dispatchEvent(new Event('change',{bubbles:true}));
@@ -390,20 +581,69 @@ _BROWSER_PROBE = r"""
     }
     $('zoomin').click();
     $('opacity').dispatchEvent(new Event('input',{bubbles:true}));
-    $('goto').value='Fixture zone · ZoneBudget ID 1';
+    $('goto').value='FIXTURE';
+    $('goto').dispatchEvent(new Event('input',{bubbles:true}));
+    check('geographic search filters names without resolving a partial match',
+      $('gotooptions').children.length===1&&
+      $('gotooptions').querySelector('[role="option"]')?.textContent
+        .includes('Fixture zone')&&
+      $('navigation-status').textContent==='',
+      `${$('gotooptions').children.length}/${$('gotooptions').textContent}`);
+    $('go').click();
+    check('Go does not silently resolve a partial geographic name',
+      !selectedData&&
+      $('navigation-status').textContent.includes('Choose the listed geographic result'),
+      $('navigation-status').textContent);
+    $('goto').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));
+    $('goto').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+    check('keyboard selection commits the displayed geographic result',
+      $('goto').value.includes('Fixture zone')&&$('gotooptions').hidden,
+      `${$('goto').value}/${$('gotooptions').hidden}`);
     $('go').click();
     await waitFor(()=>selectedData&&selectedData.count===2,'zone selection');
+    const selectionAvoidsMapOverlays=()=>{
+      const selectedElements=geometry.filter(element=>element.subbasin===1);
+      const points=selectedElements.flatMap(element=>element.xy.map(screen));
+      const target={
+        left:Math.min(...points.map(point=>point[0])),
+        right:Math.max(...points.map(point=>point[0])),
+        top:Math.min(...points.map(point=>point[1])),
+        bottom:Math.max(...points.map(point=>point[1]))
+      };
+      const mapBounds=$('map').getBoundingClientRect();
+      const overlays=[
+        $('mapcontrols'),$('toolhint'),$('maplegendstack'),$('mapappearance'),
+        $('attribution')
+      ].filter(element=>element&&!element.hidden&&element.getClientRects().length);
+      const collisions=overlays.filter(element=>{
+        const rect=element.getBoundingClientRect();
+        return target.left<rect.right-mapBounds.left&&
+          target.right>rect.left-mapBounds.left&&
+          target.top<rect.bottom-mapBounds.top&&
+          target.bottom>rect.top-mapBounds.top;
+      }).map(element=>element.id);
+      return {target,collisions};
+    };
+    const navigationFit=selectionAvoidsMapOverlays();
+    $('zoomselection').click();
+    const selectionFit=selectionAvoidsMapOverlays();
+    check('geographic navigation and zoom-to-selection fit outside visible map overlays',
+      navigationFit.collisions.length===0&&selectionFit.collisions.length===0,
+      JSON.stringify({navigationFit,selectionFit}));
     check('configured zone assignment is selectable',
       selectedData.count===2&&$('element').textContent.includes('Fixture zone'),
       $('element').textContent);
+    check('map updates do not reactivate manually hidden geographic boundaries',
+      boundaryStates()==='0,0,0'&&$('geographiclegend').hidden,
+      `${boundaryStates()}/${$('geographiclegend').hidden}`);
     check('manual overlay overrides survive updates and zone selection',
       boundaryStates()==='0,0,0',boundaryStates());
     check('configured geographic names and official identifiers lead the visible label',
       $('element').textContent.includes('Fixture zone (5-022.11)')&&
       !$('element').textContent.includes('ZoneBudget ID')&&
-      $('gotooptions').options[0]?.value.includes('5-022.11')&&
+      $('gotooptions').querySelector('[role="option"]')?.textContent.includes('5-022.11')&&
       $('selectioncontext').textContent.includes('ZoneBudget ID 1'),
-      `${$('element').textContent}/${$('gotooptions').options[0]?.value}/`+
+      `${$('element').textContent}/${$('gotooptions').querySelector('[role="option"]')?.textContent}/`+
         `${$('selectioncontext').textContent}`);
     check('generic model terminology is used in the geographic selector',
       $('mode').querySelector('[value="subbasin"]').textContent==='Test zone'&&
@@ -422,6 +662,25 @@ _BROWSER_PROBE = r"""
     $('subbasinboundaries').disabled=false;
     $('domainboundary').click();
     $('boundaries').click();
+    const assignedZones=manifest.subbasins;
+    manifest.subbasins={};
+    applyZonePresentation();
+    draw();
+    check('models without zone assignments omit zone legend and disable the control',
+      $('subbasinboundaries').disabled&&
+      !$('geographiclegend').querySelector('[data-boundary-id="zones"]')&&
+      $('mode').querySelector('[value="subbasin"]').disabled,
+      `${$('subbasinboundaries').disabled}/${$('geographiclegend').textContent}`);
+    $('domainboundary').checked=false;
+    $('boundaries').checked=false;
+    draw();
+    check('geographic legend hides when no applicable boundary is drawn',
+      $('geographiclegend').hidden&&
+      $('geographiclegend').querySelectorAll('[data-boundary-id]').length===0,
+      `${$('geographiclegend').hidden}/${$('geographiclegend').childElementCount}`);
+    manifest.subbasins=assignedZones;
+    applyZonePresentation();
+    draw();
     pointer(...screen(center));
     await waitFor(()=>selectedIds.size===1&&selectedIds.has(1)&&selectedData,
       'element selection after geographic modes');
@@ -1077,7 +1336,13 @@ _BROWSER_PROBE = r"""
     const hasDeclaredMetadata=
       firstCsvRow[csvHeader.indexOf('model_name')]==='Fixture <img src=x onerror=window.__xss=true> & "declared"' &&
       firstCsvRow[csvHeader.indexOf('dataset_id')]==='browser-fixture' &&
-      firstCsvRow[csvHeader.indexOf('dataset_declaration_schema_version')]==='1';
+      firstCsvRow[csvHeader.indexOf('dataset_declaration_schema_version')]==='1' &&
+      firstCsvRow[csvHeader.indexOf('geographic_qualification_about')]==
+        manifest.dataset.geographic_qualification.about &&
+      firstCsvRow[csvHeader.indexOf('geographic_qualification_legend')]==
+        manifest.dataset.geographic_qualification.legend &&
+      firstCsvRow[csvHeader.indexOf('geographic_qualification_figure')]==
+        manifest.dataset.geographic_qualification.figure;
     const revisionValuePattern=/^Not recorded$|^[0-9a-f]{12} \((clean|modified) working tree\)$/;
     const hasRevisionMetadata=
       /^[0-9a-f]{12} \((clean|modified) working tree\)$/.test(
@@ -1133,6 +1398,12 @@ _BROWSER_PROBE = r"""
         elementCell(row,'export_content')==='element_membership'&&
         elementCell(row,'zone_assignment_status')==='assigned'&&
         elementCell(row,'zone_name')==='Fixture zone (5-022.11)'&&
+        elementCell(row,'geographic_qualification_about')===
+          manifest.dataset.geographic_qualification.about&&
+        elementCell(row,'geographic_qualification_legend')===
+          manifest.dataset.geographic_qualification.legend&&
+        elementCell(row,'geographic_qualification_figure')===
+          manifest.dataset.geographic_qualification.figure&&
         elementCell(row,'viewer_build_revision')===firstCsvRow[
           csvHeader.indexOf('viewer_build_revision')])&&
       elementRows.slice(1).map(row=>elementCell(row,'element_id')).join(',')===
@@ -1168,14 +1439,27 @@ _BROWSER_PROBE = r"""
     manifest.dataset={...originalDataset,model:'C2VSimFG',
       dataset_id:'c2vsimfg-v1.5-regression-reference'};
     const legacyName=exportFilename(exportedInfo,'element_ids','csv');
+    manifest.model_configuration.export_filename_prefix='c2vsimfg_V1_5_LANDUSE';
+    const mixedCaseLegacyName=exportFilename(exportedInfo,'element_ids','csv');
     manifest.model_configuration.export_filename_prefix='Basin_Study_2026';
     const customName=exportFilename(exportedInfo,'element_ids','csv');
+    manifest.dataset={...originalDataset,model:'IWFM-Study',
+      dataset_id:'generic-model-reference'};
+    manifest.model_configuration.export_filename_prefix=originalPrefix;
+    const genericModelName=exportFilename(exportedInfo,'element_ids','csv');
     manifest.model_configuration.export_filename_prefix=originalPrefix;
     manifest.dataset=originalDataset;
-    check('redundant legacy filename prefixes are omitted while distinct prefixes remain',
-      legacyName.startsWith('c2vsimfg_c2vsimfg-v1-5-regression-reference_landuse_')&&
-      customName.startsWith('basin-study-2026_c2vsimfg_'),
-      JSON.stringify({legacyName,customName}));
+    check('filenames canonicalize model names and suppress redundant legacy prefixes',
+      legacyName.startsWith(
+        'C2VSimFG_c2vsimfg-v1-5-regression-reference_landuse_'
+      )&&mixedCaseLegacyName.startsWith(
+        'C2VSimFG_c2vsimfg-v1-5-regression-reference_landuse_'
+      )&&customName.startsWith(
+        'basin-study-2026_C2VSimFG_c2vsimfg-v1-5-regression-reference_landuse_'
+      )&&genericModelName.startsWith(
+        'l41-test_IWFM-Study_generic-model-reference_landuse_'
+      ),
+      JSON.stringify({legacyName,mixedCaseLegacyName,customName,genericModelName}));
     const filenameRows=[{date:'2019-01-01'},{date:'2020-01-01'}];
     const sharedSubbasin={
       type:'subbasin',selectionId:42,title:'Shared',elementIds:[1],regions:[5]
@@ -1200,6 +1484,127 @@ _BROWSER_PROBE = r"""
         /_elements-500-[0-9a-f]{12}_/.test(longSelection)&&longSelection.length<220&&
         firstSubbasin.includes('_test-zone-42_'),
       JSON.stringify({firstSubbasin,secondSubbasin,longSelection}));
+    const periodFilename=(start,endExclusive)=>exportFilename(
+      sharedSubbasin,'chart','csv',[{date:start},{date:endExclusive}]
+    );
+    const filenamePeriods={
+      unrestricted:periodFilename('2015-01-01','2025-04-01'),
+      startOnly:periodFilename('2015-01-01','2025-04-01'),
+      bounded:periodFilename('2015-01-01','2024-10-01'),
+      singleMonth:periodFilename('2020-05-01','2020-06-01'),
+      partialMonth:periodFilename('2020-05-15','2020-06-01'),
+      membership:exportFilename(sharedSubbasin,'element_ids','csv')
+    };
+    check('filenames use inclusive natural periods and omit periods for membership',
+      filenamePeriods.unrestricted.endsWith('_2015-01-to-2025-03.csv')&&
+      filenamePeriods.startOnly.endsWith('_2015-01-to-2025-03.csv')&&
+      filenamePeriods.bounded.endsWith('_2015-01-to-2024-09.csv')&&
+      filenamePeriods.singleMonth.endsWith('_2020-05-to-2020-05.csv')&&
+      filenamePeriods.partialMonth.endsWith('_2020-05-15-to-2020-05-31.csv')&&
+      !/_\d{4}-\d{2}/.test(filenamePeriods.membership),
+      JSON.stringify(filenamePeriods));
+    const geographyFooter=chartFigureMetadata(
+      {...exportedInfo,type:'subbasin'},chartState
+    ).footer;
+    check('geographic technical figures retain the configured qualification',
+      geographyFooter.includes(manifest.dataset.geographic_qualification.figure),
+      geographyFooter);
+    const originalFigureNote=manifest.dataset.figure_note;
+    const originalStatusNote=manifest.dataset.status_note;
+    const originalGeographicFigure=manifest.dataset.geographic_qualification.figure;
+    const originalGeographicLegend=manifest.dataset.geographic_qualification.legend;
+    const requiredGeographicFigure=
+      'Subbasin boundaries are approximated using model elements. '
+        +'Acreages may differ from those published in Bulletin 118.';
+    manifest.dataset.geographic_qualification.figure=requiredGeographicFigure;
+    const exactGeographyFooter=chartFigureMetadata(
+      {...exportedInfo,type:'subbasin'},chartState
+    ).footer;
+    check('technical figure supports the required concise geographic disclosure',
+      exactGeographyFooter.includes(requiredGeographicFigure),exactGeographyFooter);
+    manifest.dataset.geographic_qualification.figure=originalGeographicFigure;
+    delete manifest.dataset.figure_note;
+    const noFigureNoteFooter=chartFigureMetadata(
+      {...exportedInfo,type:'subbasin'},chartState
+    ).footer;
+    check('technical figures do not substitute the dataset status note for a figure note',
+      !noFigureNoteFooter.includes(originalStatusNote)&&
+      !noFigureNoteFooter.some(note=>note.includes('Dataset limitations are not recorded.')),
+      noFigureNoteFooter);
+    delete manifest.dataset.geographic_qualification.figure;
+    const longGeographicFallback=
+      'Synthetic boundary qualification remains limited to this model-element representation. '
+        .repeat(12).trim();
+    manifest.dataset.geographic_qualification.legend=longGeographicFallback;
+    const genericQualificationFooter=chartFigureMetadata(
+      {...exportedInfo,type:'subbasin'},chartState
+    ).footer;
+    const fallbackFigure=planTechnicalFigure(
+      document.createElement('canvas').getContext('2d'),
+      chartFigureMetadata({...exportedInfo,type:'subbasin'},chartState),
+      chartState.groupsNow
+    );
+    check('geographic figure qualifications fall back and wrap when no figure note is declared',
+      !genericQualificationFooter.includes(originalStatusNote)&&
+      genericQualificationFooter.includes(longGeographicFallback)&&
+      fallbackFigure.footer.height>PNG_FIGURE.footerLineHeight&&
+      fallbackFigure.footer.lines.join(' ').includes(longGeographicFallback),
+      JSON.stringify({footer:genericQualificationFooter,lines:fallbackFigure.footer.lines}));
+    const gapGroup={id:'synthetic-gap',codes:['synthetic-gap']};
+    const gapKey=chartSeriesKey(gapGroup);
+    const completeFigureState={
+      groupsNow:[gapGroup],
+      rows:[
+        {date:'2019-01-01',values:new Map([[gapKey,0]])},
+        {date:'2019-02-01',values:new Map([[gapKey,0]])}
+      ]
+    };
+    const unavailableFigureState={
+      ...completeFigureState,
+      rows:[
+        {date:'2019-01-01',values:new Map([[gapKey,null]])},
+        {date:'2019-02-01',values:new Map([[gapKey,0]])}
+      ]
+    };
+    const figureInfo={type:'element',title:'Synthetic element',acres:1,regions:[]};
+    const gapText=
+      'Gaps in the plotted series indicate unavailable input coverage; a covered zero is distinct.';
+    const completeFooter=chartFigureMetadata(figureInfo,completeFigureState).footer;
+    const unavailableFooter=chartFigureMetadata(figureInfo,unavailableFigureState).footer;
+    check('technical figures disclose gaps only when plotted intervals lack coverage',
+      !completeFooter.includes(gapText)&&unavailableFooter.includes(gapText),
+      JSON.stringify({completeFooter,unavailableFooter}));
+    const earlierCoverageGroup={id:'earlier-coverage',codes:['earlier-coverage']};
+    const laterCoverageGroup={id:'later-coverage',codes:['later-coverage']};
+    const unequalCoverageState={
+      groupsNow:[earlierCoverageGroup,laterCoverageGroup],
+      rows:[
+        {date:'2019-01-01',values:new Map([
+          [chartSeriesKey(earlierCoverageGroup),0],
+          [chartSeriesKey(laterCoverageGroup),null]
+        ])},
+        {date:'2019-02-01',values:new Map([
+          [chartSeriesKey(earlierCoverageGroup),0],
+          [chartSeriesKey(laterCoverageGroup),0]
+        ])},
+        {date:'2019-03-01',values:new Map([
+          [chartSeriesKey(earlierCoverageGroup),0],
+          [chartSeriesKey(laterCoverageGroup),0]
+        ])}
+      ]
+    };
+    const unequalCoverageNote=
+      'Plotted source coverage differs: begins January 1, 2019 to February 1, 2019. '
+        +'Intervals are not extrapolated.';
+    const unequalCoverageMetadata=chartFigureMetadata(figureInfo,unequalCoverageState);
+    check('technical figure footer identifies unequal source coverage and non-extrapolation',
+      unequalCoverageMetadata.footer.includes(unequalCoverageNote)&&
+      !unequalCoverageMetadata.context.includes(unequalCoverageNote),
+      JSON.stringify(unequalCoverageMetadata));
+    manifest.dataset.figure_note=originalFigureNote;
+    manifest.dataset.status_note=originalStatusNote;
+    manifest.dataset.geographic_qualification.figure=originalGeographicFigure;
+    manifest.dataset.geographic_qualification.legend=originalGeographicLegend;
     const preciseRecord={...selectedData.series.nonponded[0],
       values:[...selectedData.series.nonponded[0].values]};
     preciseRecord.values[manifest.codes.nonponded.indexOf('nonponded:OR')]=Math.fround(0.1);
@@ -1233,14 +1638,26 @@ _BROWSER_PROBE = r"""
     const formulaRiskResults=formulaRiskValues.map(value=>
       csvFormulaRisks([{category_name:value}]).columns.includes('category_name')
     );
+    const geographicFormulaRisk=csvFormulaRisks([{
+      geographic_qualification_about:'\u200B=1+1',
+      geographic_qualification_legend:'\t@SUM',
+      geographic_qualification_figure:'\n+2'
+    }]);
     const harmlessRisk=csvFormulaRisks([{
       category_name:'North, "Canal"\nDistrict',
       selection_name:'Canal district',
       acres:-4
     }]);
     check('formula-risk detection covers ASCII, full-width, tabs, line breaks and invisible prefixes',
-      formulaRiskResults.every(Boolean)&&harmlessRisk.count===0,
-      JSON.stringify({formulaRiskValues,formulaRiskResults,harmlessRisk}));
+      formulaRiskResults.every(Boolean)&&harmlessRisk.count===0&&
+      [
+        'geographic_qualification_about',
+        'geographic_qualification_legend',
+        'geographic_qualification_figure'
+      ].every(column=>geographicFormulaRisk.columns.includes(column)),
+      JSON.stringify({
+        formulaRiskValues,formulaRiskResults,harmlessRisk,geographicFormulaRisk
+      }));
     selectedGeography=()=>({...originalSelectedGeography(),title:'=Selection label'});
     let formulaWarning='';
     manifest.labels['nonponded:OR']='=1+1';
@@ -1261,11 +1678,21 @@ _BROWSER_PROBE = r"""
     $('export-all-csv').click();
     const formulaRows=parseCsv(await window.__downloadBlob.text());
     const formulaHeader=formulaRows[0];
+    check('all-category CSV carries complete geographic interpretation metadata',
+      formulaRows.slice(1).length>0&&
+      formulaRows.slice(1).every(row=>
+        row[formulaHeader.indexOf('geographic_qualification_about')]===
+          manifest.dataset.geographic_qualification.about&&
+        row[formulaHeader.indexOf('geographic_qualification_legend')]===
+          manifest.dataset.geographic_qualification.legend&&
+        row[formulaHeader.indexOf('geographic_qualification_figure')]===
+          manifest.dataset.geographic_qualification.figure),
+      formulaRows[1]?.slice(-8));
     check('confirmed formula-risk CSV preserves source text and uses a portable name',
       formulaRows.some(row=>
         row[formulaHeader.indexOf('category_name')]==='=1+1'&&
         row[formulaHeader.indexOf('selection_name')]==='=Selection label')&&
-      /^[a-z0-9-]+(?:_[a-z0-9-]+)*\.csv$/.test(window.__downloadName)&&
+      /^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*\.csv$/.test(window.__downloadName)&&
       window.__downloadName.includes('_landuse_')&&
       window.__downloadName.includes('_all-categories_'),
       `${window.__downloadName}/${formulaRows.find(row=>
@@ -1336,10 +1763,17 @@ _BROWSER_PROBE = r"""
         figureStyles.some(font=>font.startsWith('15px'))&&
         figureText.some(text=>text.startsWith('Land use history — '))&&
         figureText.some(text=>text.includes('January 2019–September 2020'))&&
-        figureText.some(text=>text.includes('Synthetic owner declaration'))&&
-        figureText.some(text=>text.includes(
-          'Gaps mark unavailable input coverage, which is distinct from a covered zero.'
+        figureText.join(' ').includes('Synthetic fixture; no operational inputs.')&&
+        figureText.join(' ').includes('Dataset status: development.')&&
+        (figureText.join(' ').includes(
+          'Gaps in the plotted series indicate unavailable input coverage; a covered zero is distinct.'
+        )===chartState.rows.slice(0,-1).some(row=>
+          chartState.groupsNow.some(group=>{
+            const value=chartValue(row,group);
+            return value===null||value===undefined;
+          })
         ))&&
+        figureText.join(' ').includes('UTC. See CSV for detailed provenance.')&&
         !figureText.some(text=>text.includes('Map date')||text==='Chart series')&&
         figureText.includes('Shared (nonponded:OR)')&&
         figureText.includes('Shared (nonponded:GR)'),
@@ -1619,10 +2053,18 @@ _LAYOUT_BROWSER_PROBE = r"""
     const narrow=width<=Number.parseFloat(tokenValue('layout-narrow-breakpoint'));
     const header=box(document.querySelector('header'));
     const toggle=box('about-toggle');
+    const toggleElement=$('about-toggle');
+    const toggleBounds=toggleElement.getBoundingClientRect();
+    const toggleHit=document.elementFromPoint(
+      toggleBounds.x+toggleBounds.width/2,toggleBounds.y+toggleBounds.height/2
+    );
     Object.assign(metrics,{viewport:[width,height],narrow,header,toggle});
     check('header and About control are visible',
       header.top>=0&&header.bottom<=height&&toggle.width>0&&
       toggle.left>=0&&toggle.right<=width,JSON.stringify({header,toggle}));
+    check('About control center remains pointer-hit-testable',
+      toggleHit===toggleElement,
+      `${toggleHit?.id}/${toggle.width}x${toggle.height}`);
     await waitFor(()=>$('dataset-status').textContent!=='','header dataset declaration');
     const title=box('viewer-title'),line=box('dataset-line');
     const statusStyle=getComputedStyle($('dataset-status'));
@@ -2478,9 +2920,18 @@ class BrowserVerificationTests(unittest.TestCase):
                     "version": 1,
                     "model": 'Fixture <img src=x onerror=window.__xss=true> & "declared"',
                     "dataset_id": "browser-fixture",
-                    "version_label": "synthetic",
+                    "version_label": (
+                        "Synthetic regression reference for desktop and narrow "
+                        "browser interaction checks"
+                    ),
                     "status": "development",
                     "status_note": "Synthetic owner declaration for browser checks.",
+                    "figure_note": "Synthetic fixture; no operational inputs.",
+                    "geographic_qualification": {
+                        "about": "Synthetic model-element boundaries; not official geography.",
+                        "legend": "Synthetic model-element boundary representation.",
+                        "figure": "Synthetic zone acreage is illustrative.",
+                    },
                 }
             ),
             encoding="utf-8",
@@ -2489,6 +2940,8 @@ class BrowserVerificationTests(unittest.TestCase):
             (ROOT / "viewer_assets" / "design_tokens.json").read_text(encoding="utf-8")
         )
         tokens["colors"]["header_background"] = "#102030"
+        tokens["colors"]["map_domain_boundary"] = "#224466"
+        tokens["map"]["domain_boundary_width_px"] = 3.5
         tokens["colors"]["map_background"] = "#2A3B4C"
         tokens["colors"]["chart_background"] = "#F5E6D7"
         tokens["colors"]["button_background"] = "#E1D2C3"

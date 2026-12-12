@@ -205,10 +205,23 @@ declaration. The tracked
 [SVSim format-2 example](examples/svsim-project-v2.json) and
 [dataset declaration](examples/svsim-dataset.json) contain only illustrative
 metadata and placeholder input paths. Dataset identity and status are
-owner-declared, not independently verified. An optional design-token file
-must be a complete version-1 token asset; partial overrides and unknown
-settings are rejected. The default token asset is used when no override is
-specified.
+owner-declared, not independently verified. A declaration may also include
+`figure_note` and `geographic_qualification`: the latter accepts `about` and
+`legend` text, plus optional `figure` text. These owner-supplied descriptions
+appear in About, the applicable boundary disclosure, or the technical figure;
+they do not verify a geographic assignment or change geometry, acreage, or
+input coverage. Use `figure_note` for explicit, publication-oriented dataset
+qualifications needed to interpret a technical figure. The PNG does not copy
+`status_note` automatically; the full status note remains available in About
+and CSV metadata. Review these declarations before sharing a viewer. An
+optional design-token file may use either complete version-1 structure: the
+original boundary fields (`map_boundary`, `boundary_width_px`, and
+`boundary_halo_width_px`) or the expanded domain-boundary fields. The original
+form resolves its domain outline from those existing values; the exact file
+SHA-256 remains tied to the unmodified asset while effective viewer settings
+include the resolved values.
+Partial, hybrid, and unknown token settings are rejected. The default token
+asset is used when no override is specified.
 Both project formats also accept the optional
 `standalone_export_period` object. Supply at least one integer year; do not
 use `null` for the object or a bound. Omitted bounds inherit the snapshot's
@@ -312,21 +325,29 @@ reproduction point, not a supported current build path.
   interval. Analytical columns come first, followed by selection identity,
   source-interval detail, and declared dataset/build metadata. Element IDs are
   included for element selections; regional exports include their geographic
-  identifiers. An unavailable acreage is blank; a covered zero is `0`.
+  identifiers. Declared geographic interpretation is included in the
+  `geographic_qualification_about`, `geographic_qualification_legend`, and
+  `geographic_qualification_figure` columns in both CSV scopes. An unavailable
+  acreage is blank; a covered zero is `0`.
 - CSV numbers retain the precision available to the viewer rather than being
   rounded for display. Text that could be interpreted as a spreadsheet formula
   is left unchanged, but triggers a warning and explicit confirmation before
   download. If opening a flagged CSV in spreadsheet software, import the
   affected columns as text.
 - Filenames are portable ASCII names containing the declared model and dataset,
-  any distinct configured export prefix, the `landuse` viewer token, selection,
-  export content, and (for chart exports) the chart period.
+  any configured export prefix, the `landuse` viewer token, selection, export
+  content, and (for chart exports) the chart period. The canonical
+  `C2VSimFG` model name retains its capitalization.
 - PNG export creates a 1440-pixel-wide technical figure with a minimum height
   of 1000 pixels; additional legend rows increase its height. It includes the
   geographic title, model, dataset version, plotted period, selected area,
-  series colors, dataset status, and an interpretation note. The image is
-  painted through the chart's shared renderer without a transient inspection
-  cursor.
+  series colors, dataset status, any explicit figure note, and the export date.
+  A gap note appears only when a plotted interval has unavailable input
+  coverage; covered zero remains distinct. Unequal source-coverage dates are
+  identified in the footer, with intervals noted as not extrapolated. The image
+  is painted through the chart's shared renderer without a transient
+  inspection cursor. Dataset status notes are retained in About and CSV
+  metadata, not copied automatically into PNG footers.
 
 ## Quick checks after regenerating
 
@@ -382,6 +403,10 @@ dates, or category scope. It is a compact matching label, not a cryptographic
 or collision-proof identifier; use the Element IDs CSV to confirm membership.
 If the viewer cannot reconcile the mapped members with the reported selection
 count, both exports stop with an error rather than writing partial membership.
+Both CSVs include the declared `geographic_qualification_about`,
+`geographic_qualification_legend`, and `geographic_qualification_figure` text,
+as well as the complete dataset `status_note`. Missing declarations are marked
+`Not recorded`.
 
 Numeric values use the shortest decimal representation that round-trips to the
 viewer value. This preserves the precision available from the snapshot,
@@ -403,11 +428,14 @@ categories, element IDs, or technical figure), and, for chart exports, the
 chart period. Zone selections use the configured zone term, ID, and name, for
 example `subbasin-42-kings-5-022-08`; selections of more than ten elements use
 the count and the first 12 digits of the selection hash. A configured
-`export_filename_prefix` remains a leading custom-name component when it adds
-information. A prefix whose words are all model, dataset, or viewer words (for
-example the legacy `C2VSimFG_v1_5_landuse`) is omitted because the canonical
-fields already state it. Unsafe characters are replaced with hyphens; names use
-lowercase ASCII.
+`export_filename_prefix` remains a leading custom-name component whenever it
+is supplied; the viewer does not remove a prefix because it repeats model,
+dataset, or viewer words. The canonical `C2VSimFG` model token keeps its
+capitalization; other filename components use lowercase ASCII. Unsafe
+characters are replaced with hyphens. Chart filenames use the inclusive first and last selected
+month (`YYYY-MM-to-YYYY-MM`) when both boundaries align with months; otherwise
+they use the inclusive ISO dates (`YYYY-MM-DD-to-YYYY-MM-DD`). CSV date columns
+retain their original interval-start-inclusive and end-exclusive convention.
 
 PNG figures are 1440 pixels wide and at least 1000 pixels high. Long legends
 increase the height and use multiple columns where space permits. The figure

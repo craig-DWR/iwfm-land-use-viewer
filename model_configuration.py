@@ -296,6 +296,7 @@ function htmlText(value){return String(value).replace(/[&<>"']/g,char=>({'&':'&a
 function modelTitle(){return manifest.model_configuration?.model_title||'C2VSimFG land use'}
 function hasSubbasins(){return Object.keys(manifest.subbasins||{}).length>0}
 function zoneConfiguration(){return manifest.model_configuration?.zones||manifest.zone_display||{singular:'Subbasin',plural:'Subbasins',names:{}}}
+function zoneTermText(value){const text=String(value||'Zone').trim();return text?text.charAt(0).toLocaleUpperCase()+text.slice(1):'Zone'}
 function zoneName(id){
     const key=String(id),configuration=manifest.model_configuration?.zones,display=zoneConfiguration(),fileLabel=manifest.subbasins?.[key];
     if(key==='-99')return fileLabel||'Unassigned (ZoneBudget -99)';
@@ -308,17 +309,17 @@ function zoneTitle(id){
     return `${zoneConfiguration().singular} ${name}`;
 }
 function applyZonePresentation(){
-    const display=zoneConfiguration(),option=$('mode').querySelector('[value=subbasin]');
+    const display=zoneConfiguration(),singular=zoneTermText(display.singular),option=$('mode').querySelector('[value=subbasin]');
     if(!hasSubbasins()){
         option.hidden=true;option.style.display='none';option.disabled=true;
         $('subbasinboundaries').checked=false;$('subbasinboundaries').disabled=true;
         $('subbasinboundaries').closest('label').hidden=true;$('subbasinboundaries').closest('label').style.display='none';$('subbasinreference').hidden=true;$('basincontext').hidden=true;
         return;
     }
-    option.hidden=false;option.style.display='';option.disabled=false;option.textContent=display.singular;
-    $('zoneBoundaryLabel').textContent=`Show ${display.singular} boundaries`;
-    $('zoneReferenceLabel').textContent=display.singular;
-    $('zoneJumpPlaceholder').textContent=`Choose a ${display.singular.toLowerCase()}`;
+    option.hidden=false;option.style.display='';option.disabled=false;option.textContent=singular;
+    $('zoneBoundaryLabel').textContent=`${singular} boundaries`;
+    $('zoneReferenceLabel').textContent=singular;
+    $('zoneJumpPlaceholder').textContent=`Choose a ${singular.toLowerCase()}`;
     if($('zoneHelpPlural'))$('zoneHelpPlural').textContent=display.plural.toLowerCase();
     $('subbasinboundaries').disabled=false;$('subbasinboundaries').closest('label').hidden=false;$('subbasinboundaries').closest('label').style.display='';
 }

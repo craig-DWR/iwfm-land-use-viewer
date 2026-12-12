@@ -1452,9 +1452,49 @@ adopting any of these conventions.
   2026; assigned to L4.4c):** During integrated review, show compact legend
   entries for enabled and available geographic boundary layers, using their
   configured styling and geographic terminology. Omit zone-boundary entries
-  when the model has no zone assignments. Consider the same convention for
-  the diversion viewer and a future Interface Standard v1.1. This requirement
-  remains deferred; L4.4b.1 does not implement it.
+  when the model has no zone assignments. The land-use candidate derives
+  entries from effective renderer state and includes the configured
+  Bulletin 118 interpretation. The accepted diversion Stage 5F implementation
+  already provides a corresponding renderer-style boundary legend
+  (`578285bedd7172bbd66e98976aecdc54e41065a3`). Both implementations remain
+  subject to final operational confirmation and coordinated standard review;
+  v1.1 is not adopted.
+- **V11 — Header and About control alignment:** Implemented in the L4.4c
+  candidate using the shared semantic tokens while retaining land-use
+  coverage, dataset status, and Bulletin 118 interpretation. Dataset-specific
+  content and compact land-use controls are intentional variations.
+- **V12 — Map appearance alignment:** Implemented with the accepted
+  land-use panel order, terminology, and in-panel, outside-click, and Escape
+  behavior. Land-use imagery, opacity controls, and selection tools remain
+  viewer-specific; no basemap was added.
+- **V13 — Equivalent side-panel typography:** Implemented through resolved
+  presentation tokens. Panel dimensions and compact chart/category controls
+  remain intentional viewer-specific variations rather than pixel-identical
+  copies.
+- **V14 — Chart styling consistency:** Existing chart behavior was retained
+  and verified, including the “Calendar year” axis title, rotated acreage
+  title, lighter gridlines, persistent readout, category colors, and stepped
+  source intervals. No numerical values or interval semantics were changed.
+- **V15 — Technical PNG and export conventions:** Implemented with concise
+  qualified footers, generic case-preserving portable filenames, and the
+  geographic-qualification fallback. Analytical precision, half-open
+  intervals, CSV scopes, and membership behavior remain unchanged.
+- **V16 — Interface Standard v1.1 conformance and coordination:** The
+  L4.4c.2 matrix is a candidate assessment only. Interface Standard v1.0
+  remains governing. Coordinated adoption, the corresponding diversion
+  zoom-to-window icon update, and final operational acceptance are deferred.
+- **L4.4c.2 owner-review corrections:** C05a preserves configured model
+  capitalization in portable filenames; C05b carries applicable geographic
+  qualification into technical figures when no figure-specific note exists.
+  C07 restores geographic search and selection by name and identifier; C08
+  dismisses About without consuming outside interactions and restores focus
+  on Escape; C09 uses the approved magnifier-and-dashed-window icon with the
+  required tooltip; C10 fits selections and navigated geographies around
+  visible map overlays; and C11 paints unique selected-element edges after
+  fills while retaining internal boundaries. These land-use corrections do
+  not change geography, calculations, or the diversion repository. The
+  consolidated owner review is complete; confirmation of these corrections
+  and formal acceptance remain pending.
 
 ### LU-13 — Release, licensing, technical documentation, and maintenance practices
 
@@ -1500,7 +1540,11 @@ foundation; L4.2 configuration and shared visual foundation; L4.3 maps,
 geographic controls, and chart presentation; and L4.4 export capabilities and
 integrated interface acceptance. L4.3 and L4.4a are accepted.
 L4.4b.1 export modernization and the bounded L4.4b.2 D06 implementation are
-accepted. V10 is assigned to L4.4c.
+accepted. The L4.4c.2 land-use alignment candidate has completed consolidated
+owner review and is pending final operational confirmation and formal
+acceptance; Interface Standard v1.0 remains governing and proposed v1.1 is
+not adopted. The candidate does not include diversion changes, external
+distribution authorization, or L5 work.
 LU-03 remains closed. LU-06, LU-11, LU-12, and LU-13 remain open for external
 user acceptance, JavaScript maintainability, export work, portable
 provenance, integrated verification, and

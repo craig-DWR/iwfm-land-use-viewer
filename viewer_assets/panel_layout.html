@@ -21,9 +21,19 @@
       <label for="goto">
         <span id="golabel">Go to element</span>
         <span class="navigation-entry">
-          <input id="goto" type="text" list="gotooptions">
-          <datalist id="gotooptions"></datalist>
+          <input id="goto" type="text" role="combobox" autocomplete="off"
+            aria-autocomplete="list" aria-controls="gotooptions" aria-expanded="false"
+            aria-haspopup="listbox">
+          <button id="goto-options-toggle" class="navigation-options-toggle" type="button"
+            aria-label="Show geographic choices" title="Show geographic choices"
+            aria-controls="gotooptions" aria-expanded="false">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none"
+              stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="m6 9 6 6 6-6"/>
+            </svg>
+          </button>
           <button id="go" type="button">Go</button>
+          <div id="gotooptions" role="listbox" aria-label="Geographic choices" hidden></div>
         </span>
       </label>
       <p id="navigation-status" role="status" aria-live="polite"></p>
@@ -68,9 +78,18 @@
     <div id="mapcontrols" role="group" aria-label="Map controls">
       <button id="zoomin" type="button" aria-label="Zoom in" title="Zoom in">+</button>
       <button id="zoomout" type="button" aria-label="Zoom out" title="Zoom out">−</button>
-      <button id="resetzoom" type="button" aria-label="Reset map view" title="Reset view">⌂</button>
-      <button id="boxzoom" type="button" aria-label="Zoom window" title="Zoom window"
-        aria-pressed="false"><span aria-hidden="true">▧</span></button>
+      <button id="resetzoom" type="button" aria-label="Reset to model domain"
+        title="Reset to model domain">⌂</button>
+      <button id="boxzoom" type="button" aria-label="Zoom to window"
+        title="Zoom to window — drag a rectangle on the map"
+        aria-pressed="false">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none"
+          stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <rect x="2.5" y="2.5" width="14" height="14" rx="1" stroke-dasharray="3 2"/>
+          <circle cx="16.5" cy="16.5" r="3.5"/>
+          <path d="m19.1 19.1 3 3"/>
+        </svg>
+      </button>
       <button id="boxselect" type="button" aria-label="Select elements by box"
         title="Draw a box to select elements; Shift adds to selection" aria-pressed="false">
         <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -83,18 +102,26 @@
     <div id="toolhint" role="status" hidden></div>
     <div id="zoomrectangle"></div>
     <div id="tooltip"></div>
-    <div id="maplegend" aria-live="polite"></div>
+    <div id="maplegendstack">
+      <div id="geographiclegend" role="group"
+        aria-label="Geographic boundaries shown on map" hidden></div>
+      <div id="maplegend" aria-live="polite"></div>
+    </div>
     @@IMAGERY_ATTRIBUTION@@
     <details id="mapappearance" class="panel-options map-appearance">
       <summary aria-label="Map appearance controls">Map appearance</summary>
-      @@IMAGERY_CONTROLS@@
+      <fieldset class="basemap-choice">
+        <legend>Basemap</legend>
+        @@IMAGERY_CONTROLS@@
+      </fieldset>
       <fieldset>
-        <legend>Boundary overlays</legend>
-        <label><input id="domainboundary" type="checkbox" checked> Show model-domain outline</label>
-        <label><input id="boundaries" type="checkbox" checked> Show subregion boundaries</label>
+        <legend>Geographic boundaries and model element edges</legend>
+        <label><input id="domainboundary" type="checkbox" checked> Model domain outline</label>
+        <label><input id="boundaries" type="checkbox" checked> Subregion boundaries</label>
         <label><input id="subbasinboundaries" type="checkbox">
-          <span id="zoneBoundaryLabel">Show subbasin boundaries</span>
+          <span id="zoneBoundaryLabel">Subbasin boundaries</span>
         </label>
+        <label><input id="elementedges" type="checkbox" checked> Model element edges</label>
       </fieldset>
       <label class="map-opacity-control">Land use fill opacity
         <input id="opacity" type="range" min="0" max="100" value="65">
@@ -165,7 +192,7 @@
     </section>
     <details id="viewerhelp" class="panel-options">
       <summary>Help</summary>
-      <p>Drag to pan. Scroll or use + and − to zoom. Use the square zoom-window control to draw a zoom window.</p>
+      <p>Drag to pan. Scroll or use + and − to zoom. Use the magnifying-glass control to draw a zoom window.</p>
       <p>In Element mode, click to select one element. Shift-click to add or remove an element. Use the dashed-box button to select every element the box touches. Hold Shift while starting the box to add to your selection. Escape cancels a box tool. Up to 500 elements can be selected.</p>
       @@IMAGERY_HELP@@
     </details>

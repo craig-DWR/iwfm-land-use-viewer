@@ -99,17 +99,19 @@ _CANVAS_THEME_REPLACEMENTS = (
         "map acreage ramp",
     ),
     (
-        "ctx.strokeStyle='#758a9066';ctx.lineWidth=.45;",
+        "if(view.scale>0.00012){ctx.strokeStyle='#758a9066';ctx.lineWidth=.45;ctx.stroke()}",
+        "if($('elementedges').checked&&view.scale>0.00012){"
         "ctx.strokeStyle=tokenColor('map-element-edge')+'66';"
-        "ctx.lineWidth=tokenNumber('map-element-edge-width');",
-        "map element edge",
+        "ctx.lineWidth=tokenNumber('map-element-edge-width');ctx.stroke()}",
+        "model element edge visibility",
     ),
     (
+        "if(mode()==='element'&&(selectedIds.has(key)||key===hovered)){"
         "ctx.strokeStyle=selectedIds.has(key)?'#d4372f':'#164f68';"
-        "ctx.lineWidth=selectedIds.has(key)?3:2;",
-        "ctx.strokeStyle=selectedIds.has(key)?tokenColor('map-selection'):tokenColor('map-hover');"
-        "ctx.lineWidth=selectedIds.has(key)?tokenNumber('map-selection-width'):"
-        "tokenNumber('map-hover-width');",
+        "ctx.lineWidth=selectedIds.has(key)?3:2;ctx.stroke()}",
+        "if(mode()==='element'&&key===hovered&&!selectedIds.has(key)){"
+        "ctx.strokeStyle=tokenColor('map-hover');"
+        "ctx.lineWidth=tokenNumber('map-hover-width');ctx.stroke()}",
         "map element selection",
     ),
     (

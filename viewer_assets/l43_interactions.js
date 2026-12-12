@@ -3,6 +3,9 @@
   const mapLayerEdges = { domain: [], subregions: [], subbasins: [] };
   let lastChartSize = { width: 0, height: 0 };
   let chartResizeObserver = null;
+  let lastGeographicLegendSignature = null;
+  let navigationChoices = [];
+  let activeNavigationOption = -1;
   const original = {
     clearSelection: window.clearSelection,
     init: window.init,
@@ -21,10 +24,18 @@
     return label || `${configuration.singular} ${key}`;
   }
 
+  function normalizeNavigationText(value) {
+    return String(value ?? "")
+      .normalize("NFKC")
+      .trim()
+      .replace(/\s+/g, " ")
+      .toLowerCase();
+  }
+
   function zoneNavigationLabel(zoneId) {
     const label = zoneLabel(zoneId);
     const matchingIds = Object.keys(manifest.subbasins || {}).filter(
-      (candidate) => zoneLabel(candidate) === label,
+      (candidate) => normalizeNavigationText(zoneLabel(candidate)) === normalizeNavigationText(label),
     );
     return matchingIds.length > 1 ? `${label} · ZoneBudget ID ${zoneId}` : label;
   }
@@ -65,6 +76,20 @@
     return startKey < endKey ? `${startKey}|${endKey}` : `${endKey}|${startKey}`;
   }
 
+  function selectedElementEdges() {
+    const edges = new Map();
+    for (const element of geometry) {
+      if (!selectedIds.has(element.id)) continue;
+      for (let index = 0; index < element.xy.length; index += 1) {
+        const start = element.xy[index];
+        const end = element.xy[(index + 1) % element.xy.length];
+        const key = edgeKey(start, end);
+        if (!edges.has(key)) edges.set(key, { start, end });
+      }
+    }
+    return [...edges.values()];
+  }
+
   function collectBoundaryLayers() {
     const domain = geometryEdges();
     const domainKeys = new Set(domain.map((edge) => edgeKey(edge.start, edge.end)));
@@ -94,43 +119,141 @@
     context.setLineDash([]);
   }
 
+  function resolvedBoundaryLayers() {
+    const zoneTerm = window.zoneTermText?.(window.zoneConfiguration?.().singular) || "Zone";
+    return [
+      {
+        id: "domain",
+        label: "Model domain outline",
+        edges: mapLayerEdges.domain,
+        control: $("domainboundary"),
+        color: tokenColor("map-domain-boundary"),
+        width: tokenNumber("map-domain-boundary-width"),
+        halo: tokenColor("map-overlay-background"),
+        haloWidth: tokenNumber("map-domain-boundary-halo-width"),
+        dash: [],
+      },
+      {
+        id: "subregions",
+        label: "Subregion boundaries",
+        edges: mapLayerEdges.subregions,
+        control: $("boundaries"),
+        color: tokenColor("map-boundary"),
+        width: tokenNumber("map-boundary-width"),
+        halo: tokenColor("map-overlay-background"),
+        haloWidth: tokenNumber("map-boundary-halo-width"),
+        dash: tokenDashPattern("map-subregion-boundary-dash"),
+      },
+      {
+        id: "zones",
+        label: `${zoneTerm} boundaries`,
+        edges: mapLayerEdges.subbasins,
+        control: $("subbasinboundaries"),
+        color: tokenColor("map-subbasin"),
+        width: tokenNumber("map-subbasin-boundary-width"),
+        halo: tokenColor("map-subbasin-halo"),
+        haloWidth: tokenNumber("map-subbasin-boundary-halo-width"),
+        dash: [],
+        available: Object.keys(manifest.subbasins || {}).length > 0,
+      },
+    ].map((layer) => ({
+      ...layer,
+      visible: Boolean(
+        layer.edges.length &&
+          layer.control &&
+          !layer.control.disabled &&
+          layer.control.checked &&
+          layer.available !== false,
+      ),
+    }));
+  }
+
+  function renderGeographicLegend(layers) {
+    const legend = $("geographiclegend");
+    const displayed = layers.filter((layer) => layer.visible);
+    const signature = JSON.stringify(
+      displayed.map((layer) => ({
+        id: layer.id,
+        label: layer.label,
+        color: layer.color,
+        width: layer.width,
+        halo: layer.halo,
+        haloWidth: layer.haloWidth,
+        dash: layer.dash,
+        qualification:
+          layer.id === "zones" ? manifest.dataset?.geographic_qualification?.legend : null,
+      })),
+    );
+    if (signature === lastGeographicLegendSignature && legend.hidden === (displayed.length === 0)) {
+      return;
+    }
+    lastGeographicLegendSignature = signature;
+    const qualificationWasOpen = Boolean(
+      legend.querySelector(".boundary-qualification")?.open,
+    );
+    legend.replaceChildren();
+    legend.hidden = displayed.length === 0;
+    for (const layer of displayed) {
+      const entry = document.createElement("div");
+      entry.className = "boundary-legend-entry";
+      entry.dataset.boundaryId = layer.id;
+
+      const swatch = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      swatch.setAttribute("viewBox", "0 0 42 14");
+      swatch.setAttribute("aria-hidden", "true");
+      for (const [color, width] of [
+        [layer.halo, layer.haloWidth],
+        [layer.color, layer.width],
+      ]) {
+        const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+        line.setAttribute("x1", "2");
+        line.setAttribute("x2", "40");
+        line.setAttribute("y1", "7");
+        line.setAttribute("y2", "7");
+        line.setAttribute("stroke", color);
+        line.setAttribute("stroke-width", String(width));
+        if (layer.dash.length) {
+          line.setAttribute("stroke-dasharray", layer.dash.join(" "));
+        }
+        swatch.append(line);
+      }
+      const label = document.createElement("span");
+      label.textContent = layer.label;
+      entry.append(swatch, label);
+
+      const qualification = manifest.dataset?.geographic_qualification;
+      if (layer.id === "zones" && qualification?.legend) {
+        const disclosure = document.createElement("details");
+        disclosure.className = "boundary-qualification";
+        const summary = document.createElement("summary");
+        summary.textContent = "About these boundaries";
+        const note = document.createElement("p");
+        note.textContent = qualification.legend;
+        disclosure.open = qualificationWasOpen;
+        disclosure.append(summary, note);
+        entry.append(disclosure);
+      }
+      legend.append(entry);
+    }
+  }
+
   function drawL43Boundaries() {
     const context = $("map").getContext("2d");
     const ratio = window.devicePixelRatio || 1;
+    const layers = resolvedBoundaryLayers();
     context.save();
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
 
-    if ($("domainboundary")?.checked) {
+    for (const layer of layers) {
+      if (!layer.visible) continue;
       drawEdgeLayer(
         context,
-        mapLayerEdges.domain,
-        tokenColor("map-boundary"),
-        tokenColor("map-overlay-background"),
-        tokenNumber("map-boundary-width"),
-        tokenNumber("map-boundary-halo-width"),
-        [],
-      );
-    }
-    if ($("boundaries").checked) {
-      drawEdgeLayer(
-        context,
-        mapLayerEdges.subregions,
-        tokenColor("map-boundary"),
-        tokenColor("map-overlay-background"),
-        tokenNumber("map-boundary-width"),
-        tokenNumber("map-boundary-halo-width"),
-        tokenDashPattern("map-subregion-boundary-dash"),
-      );
-    }
-    if ($("subbasinboundaries").checked) {
-      drawEdgeLayer(
-        context,
-        mapLayerEdges.subbasins,
-        tokenColor("map-subbasin"),
-        tokenColor("map-subbasin-halo"),
-        tokenNumber("map-subbasin-boundary-width"),
-        tokenNumber("map-subbasin-boundary-halo-width"),
-        [],
+        layer.edges,
+        layer.color,
+        layer.halo,
+        layer.width,
+        layer.haloWidth,
+        layer.dash,
       );
     }
     if (mode() !== "element" && selectedEdges.length) {
@@ -144,7 +267,19 @@
         [],
       );
     }
+    if (mode() === "element" && selectedIds.size) {
+      drawEdgeLayer(
+        context,
+        selectedElementEdges(),
+        tokenColor("map-selection"),
+        tokenColor("map-overlay-background"),
+        tokenNumber("map-selection-width"),
+        tokenNumber("map-selection-halo-width"),
+        [],
+      );
+    }
     context.restore();
+    renderGeographicLegend(layers);
   }
 
   function describeSelectedGeography() {
@@ -240,23 +375,108 @@
     }
   }
 
+  function setNavigationListOpen(open) {
+    const field = $("goto");
+    const list = $("gotooptions");
+    const toggle = $("goto-options-toggle");
+    const expanded = Boolean(open && list.childElementCount);
+    list.hidden = !expanded;
+    field.setAttribute("aria-expanded", String(expanded));
+    toggle.setAttribute("aria-expanded", String(expanded));
+    toggle.setAttribute(
+      "aria-label",
+      expanded ? "Hide geographic choices" : "Show geographic choices",
+    );
+    toggle.title = expanded ? "Hide geographic choices" : "Show geographic choices";
+    if (!expanded) {
+      activeNavigationOption = -1;
+      field.removeAttribute("aria-activedescendant");
+    }
+  }
+
+  function renderNavigationOptions(query = "", open = false) {
+    const field = $("goto");
+    const list = $("gotooptions");
+    const normalized = normalizeNavigationText(query);
+    const matches = navigationChoices.filter(
+      (choice) =>
+        !normalized ||
+        choice.terms.some((term) => normalizeNavigationText(term).includes(normalized)),
+    );
+    const displayed = matches.slice(0, 100);
+    list.replaceChildren();
+    displayed.forEach((choice, index) => {
+      const option = document.createElement("div");
+      option.id = `goto-option-${index}`;
+      option.dataset.choiceKey = choice.key;
+      option.setAttribute("role", "option");
+      option.setAttribute("aria-selected", "false");
+      option.textContent = choice.label;
+      list.append(option);
+    });
+    activeNavigationOption = -1;
+    field.removeAttribute("aria-activedescendant");
+    setNavigationListOpen(open);
+    if (open && matches.length > displayed.length) {
+      $("navigation-status").textContent =
+        `Showing the first ${displayed.length} matches; type to narrow the list.`;
+    }
+  }
+
+  function setActiveNavigationOption(index) {
+    const field = $("goto");
+    const options = [...$("gotooptions").children];
+    if (!options.length) return;
+    activeNavigationOption = Math.max(0, Math.min(index, options.length - 1));
+    options.forEach((option, optionIndex) => {
+      option.setAttribute("aria-selected", String(optionIndex === activeNavigationOption));
+    });
+    const active = options[activeNavigationOption];
+    field.setAttribute("aria-activedescendant", active.id);
+    active.scrollIntoView({ block: "nearest" });
+  }
+
+  function chooseNavigationOption(option) {
+    const choice = navigationChoices.find(
+      (candidate) => candidate.key === option.dataset.choiceKey,
+    );
+    if (!choice) return;
+    $("goto").value = choice.label;
+    $("navigation-status").textContent = "";
+    renderNavigationOptions("", false);
+    $("goto").focus();
+  }
+
   function updateGeographicOptions() {
     const currentMode = mode();
     const field = $("goto");
-    const list = $("gotooptions");
-    list.replaceChildren();
+    $("navigation-status").textContent = "";
+    field.value = "";
 
     if (currentMode === "subbasin") {
-      const zones = Object.keys(manifest.subbasins || {})
-        .map((zoneId) => ({ zoneId, label: zoneNavigationLabel(zoneId) }))
+      navigationChoices = Object.keys(manifest.subbasins || {})
+        .map((zoneId) => {
+          const label = zoneNavigationLabel(zoneId);
+          const officialId = manifest.subbasins?.[zoneId];
+          return {
+            key: `subbasin:${zoneId}`,
+            id: Number(zoneId),
+            label,
+            terms: [
+              label,
+              zoneLabel(zoneId),
+              zoneTitle(zoneId),
+              zoneId,
+              `ZoneBudget ID ${zoneId}`,
+              officialId,
+              manifest.subbasin_ids?.[zoneId],
+            ].filter(Boolean),
+          };
+        })
         .sort(
           (left, right) =>
-            left.label.localeCompare(right.label) ||
-            Number(left.zoneId) - Number(right.zoneId),
+            left.label.localeCompare(right.label) || left.id - right.id,
         );
-      for (const zone of zones) {
-        list.append(new Option(zone.label, zone.label));
-      }
       const singular = window.zoneConfiguration?.().singular || "zone";
       field.placeholder = `Type a ${singular.toLowerCase()} name or identifier`;
       field.setAttribute(
@@ -271,10 +491,16 @@
           ),
         ),
       ].sort((a, b) => a - b);
-      for (const identifier of identifiers) {
-        const label = currentMode === "region" ? `Subregion ${identifier}` : `Element ${identifier}`;
-        list.append(new Option(label, String(identifier)));
-      }
+      navigationChoices = identifiers.map((identifier) => {
+        const label =
+          currentMode === "region" ? `Subregion ${identifier}` : `Element ${identifier}`;
+        return {
+          key: `${currentMode}:${identifier}`,
+          id: identifier,
+          label,
+          terms: [label, String(identifier)],
+        };
+      });
       field.placeholder =
         currentMode === "region" ? "Type a subregion ID" : "Type an element ID";
       field.setAttribute(
@@ -289,29 +515,139 @@
           ? `Go to ${window.zoneConfiguration?.().singular.toLowerCase() || "zone"}`
           : "Go to element";
     field.setAttribute("inputmode", currentMode === "subbasin" ? "text" : "numeric");
+    renderNavigationOptions("", false);
   }
 
   function navigationTarget(rawValue) {
-    const raw = rawValue.trim();
-    if (mode() !== "subbasin") {
-      const identifier = Number(raw.replace(/^(element|subregion)\s+/i, ""));
-      return Number.isInteger(identifier) ? identifier : null;
+    const normalized = normalizeNavigationText(rawValue);
+    if (!normalized) {
+      return { message: "Enter a geographic name or identifier.", matches: [] };
     }
-    const match = raw.match(/ZoneBudget ID\s+(-?\d+)\s*$/i);
-    if (match) return Number(match[1]);
-    for (const zoneId of Object.keys(manifest.subbasins || {})) {
-      if (
-        raw === zoneId ||
-        raw === zoneLabel(zoneId) ||
-        raw === zoneNavigationLabel(zoneId) ||
-        raw === zoneTitle(zoneId) ||
-        raw === manifest.subbasins[zoneId] ||
-        raw === manifest.subbasin_ids?.[zoneId]
-      ) {
-        return Number(zoneId);
+    if (mode() !== "subbasin") {
+      const match = normalized.match(/^(?:(?:element|subregion)\s+)?(-?\d+)$/);
+      if (!match || !Number.isSafeInteger(Number(match[1]))) {
+        return { message: "Enter a valid geographic identifier.", matches: [] };
+      }
+      const identifier = Number(match[1]);
+      const choice = navigationChoices.find((candidate) => candidate.id === identifier);
+      return choice
+        ? { choice, matches: [] }
+        : {
+            message: "No matching element, subregion, or subbasin was found.",
+            matches: [],
+          };
+    }
+
+    const exact = navigationChoices.filter((choice) =>
+      choice.terms.some((term) => normalizeNavigationText(term) === normalized),
+    );
+    if (exact.length === 1) return { choice: exact[0], matches: [] };
+    if (exact.length > 1) {
+      return {
+        message: "More than one geographic match; choose a listed result.",
+        matches: exact,
+      };
+    }
+    const partial = navigationChoices.filter((choice) =>
+      choice.terms.some((term) => normalizeNavigationText(term).includes(normalized)),
+    );
+    if (partial.length) {
+      return {
+        message:
+          partial.length > 1
+            ? "More than one geographic match; choose a listed result."
+            : "Choose the listed geographic result before continuing.",
+        matches: partial,
+      };
+    }
+    return {
+      message: `No matching ${window.zoneConfiguration?.().singular.toLowerCase() || "zone"} was found.`,
+      matches: [],
+    };
+  }
+
+  function mapFitViewport(canvas) {
+    const bounds = canvas.getBoundingClientRect();
+    const inset = 16;
+    const gap = 12;
+    const base = {
+      left: inset,
+      top: inset,
+      right: canvas.clientWidth - inset,
+      bottom: canvas.clientHeight - inset,
+    };
+    const obstacles = [
+      $("mapcontrols"),
+      $("toolhint"),
+      $("maplegendstack"),
+      $("mapappearance"),
+      $("attribution"),
+    ]
+      .filter((element) => element && !element.hidden && element.getClientRects().length)
+      .map((element) => {
+        const rect = element.getBoundingClientRect();
+        return {
+          left: Math.max(base.left, rect.left - bounds.left - gap),
+          top: Math.max(base.top, rect.top - bounds.top - gap),
+          right: Math.min(base.right, rect.right - bounds.left + gap),
+          bottom: Math.min(base.bottom, rect.bottom - bounds.top + gap),
+        };
+      })
+      .filter((rect) => rect.left < rect.right && rect.top < rect.bottom);
+
+    const xCoordinates = new Set([base.left, base.right]);
+    const yCoordinates = new Set([base.top, base.bottom]);
+    for (const rect of obstacles) {
+      xCoordinates.add(rect.left);
+      xCoordinates.add(rect.right);
+      yCoordinates.add(rect.top);
+      yCoordinates.add(rect.bottom);
+    }
+    const xs = [...xCoordinates].sort((left, right) => left - right);
+    const ys = [...yCoordinates].sort((top, bottom) => top - bottom);
+    let best = null;
+    const canvasCenter = { x: canvas.clientWidth / 2, y: canvas.clientHeight / 2 };
+    for (let left = 0; left < xs.length - 1; left += 1) {
+      for (let right = left + 1; right < xs.length; right += 1) {
+        for (let top = 0; top < ys.length - 1; top += 1) {
+          for (let bottom = top + 1; bottom < ys.length; bottom += 1) {
+            const candidate = {
+              left: xs[left],
+              right: xs[right],
+              top: ys[top],
+              bottom: ys[bottom],
+            };
+            const overlaps = obstacles.some(
+              (rect) =>
+                candidate.left < rect.right &&
+                candidate.right > rect.left &&
+                candidate.top < rect.bottom &&
+                candidate.bottom > rect.top,
+            );
+            if (overlaps) continue;
+            const area =
+              (candidate.right - candidate.left) * (candidate.bottom - candidate.top);
+            const centerDistance =
+              (canvasCenter.x - (candidate.left + candidate.right) / 2) ** 2 +
+              (canvasCenter.y - (candidate.top + candidate.bottom) / 2) ** 2;
+            if (
+              !best ||
+              area > best.area ||
+              (area === best.area && centerDistance < best.centerDistance)
+            ) {
+              best = { ...candidate, area, centerDistance };
+            }
+          }
+        }
       }
     }
-    return null;
+    if (!best) return base;
+    return {
+      left: best.left,
+      top: best.top,
+      right: best.right,
+      bottom: best.bottom,
+    };
   }
 
   function zoomToElements(elements) {
@@ -324,13 +660,17 @@
       Math.max(...points.map((point) => point[1])),
     ];
     const canvas = $("map");
+    const viewport = mapFitViewport(canvas);
     const width = Math.max(bounds[2] - bounds[0], 1e-12);
     const height = Math.max(bounds[3] - bounds[1], 1e-12);
-    view.scale = Math.min((canvas.clientWidth - 60) / width, (canvas.clientHeight - 60) / height);
+    view.scale = Math.min(
+      (viewport.right - viewport.left) / width,
+      (viewport.bottom - viewport.top) / height,
+    );
     const centerX = (bounds[0] + bounds[2]) / 2;
     const centerY = (bounds[1] + bounds[3]) / 2;
-    view.x = canvas.clientWidth / 2 - centerX * view.scale;
-    view.y = canvas.clientHeight / 2 + centerY * view.scale;
+    view.x = (viewport.left + viewport.right) / 2 - centerX * view.scale;
+    view.y = (viewport.top + viewport.bottom) / 2 + centerY * view.scale;
     draw();
     return true;
   }
@@ -338,17 +678,22 @@
   function navigateToGeography() {
     const field = $("goto");
     const status = $("navigation-status");
-    const identifier = navigationTarget(field.value);
-    const elements =
-      identifier === null
-        ? []
-        : geometry.filter((element) => featureId(element) === identifier);
+    const result = navigationTarget(field.value);
+    if (!result.choice) {
+      status.textContent = result.message;
+      if (result.matches.length) renderNavigationOptions(field.value, true);
+      field.focus();
+      return;
+    }
+    const identifier = result.choice.id;
+    const elements = geometry.filter((element) => featureId(element) === identifier);
     if (!elements.length) {
       status.textContent = "No matching element, subregion, or subbasin was found.";
       field.focus();
       return;
     }
     status.textContent = "";
+    setNavigationListOpen(false);
     zoomToElements(elements);
     select(identifier);
   }
@@ -370,6 +715,7 @@
     const mapAppearance = $("mapappearance");
     const appearanceSummary = mapAppearance.querySelector("summary");
     $("domainboundary").addEventListener("change", () => draw());
+    $("elementedges").addEventListener("change", () => draw());
     $("zoomselection").addEventListener("click", zoomToSelection);
 
     $("go").addEventListener(
@@ -381,10 +727,64 @@
       },
       true,
     );
-    $("goto").addEventListener("keydown", (event) => {
-      if (event.key === "Enter") {
+    const navigationField = $("goto");
+    const navigationEntry = navigationField.parentElement;
+    navigationField.addEventListener("input", () => {
+      $("navigation-status").textContent = "";
+      renderNavigationOptions(
+        navigationField.value,
+        !navigationField.value.trim() ? !$("gotooptions").hidden : true,
+      );
+    });
+    navigationField.addEventListener("click", () => {
+      if ($("gotooptions").hidden) {
+        renderNavigationOptions(navigationField.value, true);
+      }
+    });
+    navigationField.addEventListener("blur", () => {
+      setTimeout(() => {
+        if (!navigationEntry.contains(document.activeElement)) setNavigationListOpen(false);
+      }, 0);
+    });
+    $("goto-options-toggle").addEventListener("click", (event) => {
+      event.preventDefault();
+      const opening = $("gotooptions").hidden;
+      renderNavigationOptions(navigationField.value, opening);
+      navigationField.focus();
+    });
+    $("gotooptions").addEventListener("pointerdown", (event) => {
+      const option = event.target.closest('[role="option"]');
+      if (!option) return;
+      event.preventDefault();
+      chooseNavigationOption(option);
+    });
+    navigationField.addEventListener("keydown", (event) => {
+      const list = $("gotooptions");
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        if (list.hidden) renderNavigationOptions(navigationField.value, true);
+        const direction = event.key === "ArrowDown" ? 1 : -1;
+        const next =
+          activeNavigationOption < 0
+            ? direction > 0
+              ? 0
+              : list.childElementCount - 1
+            : activeNavigationOption + direction;
+        setActiveNavigationOption(next);
         event.preventDefault();
-        navigateToGeography();
+      } else if (event.key === "Home" && !list.hidden) {
+        setActiveNavigationOption(0);
+        event.preventDefault();
+      } else if (event.key === "End" && !list.hidden) {
+        setActiveNavigationOption(list.childElementCount - 1);
+        event.preventDefault();
+      } else if (event.key === "Enter") {
+        event.preventDefault();
+        const active = list.children[activeNavigationOption];
+        if (!list.hidden && active) chooseNavigationOption(active);
+        else navigateToGeography();
+      } else if (event.key === "Escape" && !list.hidden) {
+        event.preventDefault();
+        setNavigationListOpen(false);
       }
     });
     document.addEventListener("pointerdown", (event) => {

@@ -61,6 +61,72 @@ class ViewerPresentationTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "duplicate JSON key"):
                 load_design_tokens(path)
 
+    def test_original_v1_tokens_resolve_boundary_defaults_without_changing_identity(self):
+        legacy = copy.deepcopy(load_design_tokens())
+        del legacy["colors"]["map_domain_boundary"]
+        del legacy["map"]["domain_boundary_width_px"]
+        del legacy["map"]["domain_boundary_halo_width_px"]
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "legacy-tokens.json"
+            path.write_text(json.dumps(legacy), encoding="utf-8")
+            original_bytes = path.read_bytes()
+            expected_digest = hashlib.sha256(original_bytes).hexdigest()
+
+            effective = load_design_tokens(path)
+            resolved, metadata = resolve_viewer_presentation({}, path)
+
+            self.assertEqual(effective, resolved)
+            self.assertEqual(
+                effective["colors"]["map_domain_boundary"],
+                legacy["colors"]["map_boundary"],
+            )
+            self.assertEqual(
+                effective["map"]["domain_boundary_width_px"],
+                legacy["map"]["boundary_width_px"],
+            )
+            self.assertEqual(
+                effective["map"]["domain_boundary_halo_width_px"],
+                legacy["map"]["boundary_halo_width_px"],
+            )
+            self.assertIn("--colors-map-domain-boundary:#14394A", css_custom_properties(legacy))
+            self.assertIn("--map-domain-boundary-width:2px", css_custom_properties(legacy))
+            self.assertEqual(metadata["design_tokens_sha256"], expected_digest)
+            self.assertEqual(path.read_bytes(), original_bytes)
+            for imagery in ("current", "historical-naip"):
+                with self.subTest(imagery=imagery):
+                    html = render_viewer(imagery=imagery, design_tokens=legacy)
+                    self.assertIn("--colors-map-domain-boundary:#14394A", html)
+                    self.assertIn("--map-domain-boundary-width:2px", html)
+
+            inherited_manifest = {
+                "viewer_presentation": {
+                    "design_token_schema_version": 1,
+                    "design_tokens_sha256": expected_digest,
+                    "design_tokens": legacy,
+                    "source": "historical snapshot",
+                }
+            }
+            inherited, inherited_metadata = resolve_viewer_presentation(inherited_manifest)
+
+        self.assertEqual(inherited, effective)
+        self.assertEqual(inherited_metadata["design_tokens_sha256"], expected_digest)
+        self.assertEqual(inherited_metadata["design_tokens"], effective)
+        self.assertNotIn(
+            "map_domain_boundary",
+            inherited_manifest["viewer_presentation"]["design_tokens"]["colors"],
+        )
+
+    def test_token_validation_rejects_hybrid_legacy_and_expanded_structures(self):
+        legacy = copy.deepcopy(load_design_tokens())
+        del legacy["colors"]["map_domain_boundary"]
+        del legacy["map"]["domain_boundary_width_px"]
+        del legacy["map"]["domain_boundary_halo_width_px"]
+        legacy["colors"]["map_domain_boundary"] = "#102030"
+
+        with self.assertRaisesRegex(ValueError, "design-token section 'map'"):
+            validate_design_tokens(legacy)
+
     def test_manifest_records_default_and_explicit_token_sources(self):
         defaults = load_design_tokens()
         tokens, metadata = resolve_viewer_presentation({})
@@ -95,7 +161,7 @@ class ViewerPresentationTests(unittest.TestCase):
                 html = render_viewer(imagery=imagery, design_tokens=tokens)
                 self.assertIn("--colors-header-background:#102030", html)
                 self.assertIn("--map-subregion-boundary-dash:6px 3px", html)
-                self.assertIn("tokenColor('map-selection')", html)
+                self.assertIn('tokenColor("map-selection")', html)
                 self.assertIn('tokenDashPattern("map-subregion-boundary-dash")', html)
                 self.assertIn('id="about-panel"', html)
                 if imagery == "historical-naip":
